@@ -12,12 +12,16 @@ Beobachtung (51 Werte)
 Aktion (20 Werte in [-1, 1])
     Ein Wert pro Motor; Drehmoment = Aktion * gear (siehe humanoid.xml).
 
-Belohnung pro Schritt
-    r =  w_forward * v_x                (Vorwärtsgeschwindigkeit des Schwerpunkts, m/s)
-       + w_healthy                      (Bonus fürs Nicht-Umfallen)
-       + w_upright * up_z               (Torso aufrecht: z-Komponente der Torso-Hochachse)
-       - w_ctrl * sum(a^2)              (Energie-/Kraftaufwand)
-       - w_lateral * |v_y|              (seitliches Abdriften)
+Belohnung pro Schritt (Standardgewichte in Klammern)
+    r =  w_forward * v_x      (2.0)     Vorwärtsgeschwindigkeit des Schwerpunkts, m/s
+       + w_healthy            (2.0)     Bonus fürs Nicht-Umfallen
+       + w_upright * up_z     (0.5)     Torso aufrecht: z-Komponente der Torso-Hochachse
+       - w_ctrl * sum(a^2)    (0.05)    Energie-/Kraftaufwand
+       - w_lateral * |v_y|    (0.2)     seitliches Abdriften
+
+    Pro Schritt etwa: stehen 2.5 | gehen 1 m/s 4.5 | rennen 3 m/s 8.5.
+    Umfallen beendet die Episode und kostet alle künftigen Boni -> sich nach vorne
+    fallen lassen lohnt sich nicht.
 
 Szenen (scenes.py): flat, rough, slope, stairs, ice – gleicher Roboter, anderes Gelände.
     Beobachtung und Aktionen sind überall gleich -> Gewichte übertragbar.
@@ -49,10 +53,10 @@ class RoboWalkerEnv(gym.Env):
         xml_path: str = DEFAULT_XML,
         scene: str = "flat",
         frame_skip: int = 4,              # 4 x 5 ms = 20 ms pro Aktion (50 Hz)
-        w_forward: float = 1.25,
-        w_healthy: float = 5.0,
-        w_upright: float = 1.0,
-        w_ctrl: float = 0.1,
+        w_forward: float = 2.0,           # Laufen/Rennen soll sich klar mehr lohnen als Stehen
+        w_healthy: float = 2.0,           # früher 5.0 -> Stehenbleiben war fast so gut wie Laufen
+        w_upright: float = 0.5,
+        w_ctrl: float = 0.05,             # weniger Strafe für Kraft, damit schnelles Laufen möglich ist
         w_lateral: float = 0.2,
         min_height: float = 0.75,         # Torso steht normal auf 1.15 m
         max_height: float = 2.0,

@@ -91,6 +91,15 @@ Fortschritts-Videos: Bei Schritt 0 und danach alle 200'000 Schritte entsteht
 sich nachverfolgen, wie der Roboter vom Umfallen zum Laufen kommt. Anpassen mit
 `--video-every 100000`, abschalten mit `--no-video`.
 
+**Dauer und Ressourcen:** SAC schafft auf einem Apple M5 rund 400 Schritte pro
+Sekunde. 2 Millionen Schritte dauern damit grob 1,5–2 Stunden. Ein Lauf belegt
+bis etwa 1 GB Speicher (vor allem `replay_buffer.npz`). Damit der Mac nicht
+einschläft und das Training stoppt, mit `caffeinate` starten:
+
+```bash
+caffeinate -i python train.py --name sac_v1
+```
+
 Während des Trainings TensorBoard in einem zweiten Terminal starten:
 
 ```bash
@@ -222,6 +231,22 @@ mjpython watch.py runs/sac_flat --scene slope
 
 `watch.py` und `evaluate.py` verwenden ohne `--scene` die Szene des Trainingslaufs.
 
+## Agent und Umgebung
+
+Das Projekt folgt dem üblichen RL-Kreislauf: Der Agent wählt eine Aktion a_t,
+die Umgebung simuliert 20 ms und gibt die nächste Beobachtung O_t+1 und den
+Reward r_t+1 zurück. Dann folgt der nächste Schritt.
+
+| Begriff | Im Projekt |
+|---|---|
+| Agent | SAC- oder PPO-Policy (MLP 256×256) aus Stable-Baselines3, `train.py` |
+| Umgebung | `RoboWalkerEnv` in `robowalker_env.py`, Physik mit MuJoCo |
+| Aktion a_t | 20 Motorwerte in `[-1, 1]` |
+| Beobachtung O_t | 51 Werte: Torso-Höhe über Boden, Orientierung, 20 Gelenkwinkel, alle Geschwindigkeiten |
+| Zustand s_t | Die Beobachtung enthält den vollständigen physikalischen Zustand ausser der x/y-Position, die für die Entscheidung keine Rolle spielt. O_t ≈ s_t, das Problem ist Markov und braucht kein Gedächtnis. |
+| Reward r_t+1 | siehe unten, berechnet aus der Bewegung während des Schritts |
+| Episodenende | `terminated` = umgefallen, `truncated` = Zeitlimit (wird beim Lernen unterschiedlich behandelt) |
+
 ## Modell und Reward
 
 Die Aktion besteht aus 20 Motorwerten im Bereich `[-1, 1]`. In dieser Reihenfolge
@@ -230,9 +255,17 @@ Die Motorwerte werden über `gear` in Drehmomente umgerechnet.
 
 Der Reward ist derzeit:
 
-`r = 1.25 * v_x + 5 * (nicht umgefallen) + 1.0 * aufrecht - 0.1 * Summe(a^2) - 0.2 * abs(v_y)`
+`r = 2.0 * v_x + 2.0 * (nicht umgefallen) + 0.5 * aufrecht - 0.05 * Summe(a^2) - 0.2 * abs(v_y)`
 
-Eine Episode endet, wenn der Torso unter 0,75 m fällt, oder spätestens nach
+Pro Schritt bringt Stehen etwa 2.5, Gehen mit 1 m/s etwa 4.5 und Rennen mit
+3 m/s etwa 8.5. Laufen lohnt sich also deutlich mehr als Stehenbleiben.
+Früher war der Bonus fürs Stehen mit 5 so hoch, dass Stehenbleiben fast so
+attraktiv war wie Laufen. Der Bonus ist aber hoch genug, dass sich ein Sturz
+nach vorne nicht lohnt, weil danach alle weiteren Boni wegfallen. Läufe mit
+den alten Gewichten (vor dieser Änderung) haben andere Reward-Werte und sind
+nur über Distanz und Geschwindigkeit vergleichbar.
+
+Eine Episode endet, wenn der Torso unter 0,75 m über dem Boden fällt, oder spätestens nach
 1.000 Schritten beziehungsweise 20 Sekunden. Zunächst ist zu erwarten, dass
 der Roboter das Nicht-Umfallen lernt; stabiles Vorwärtsgehen braucht deutlich
 länger. Hüpfen oder Schlurfen sind mögliche Folgen des aktuellen Reward-Shapings.
@@ -248,6 +281,11 @@ länger. Hüpfen oder Schlurfen sind mögliche Folgen des aktuellen Reward-Shapi
 - [x] Gymnasium-Umgebung und Reward
 - [x] SAC-/PPO-Training mit Checkpoints und TensorBoard
 - [x] Auswertung, Videoausgabe und Blender-Rollout
+- [x] Live-Ansicht während des Trainings (`--live`, `watch.py`)
+- [x] Robustes Fortsetzen nach Abbruch, inkl. SAC-Replay-Buffer
+- [x] Fortschritts-Videos alle 200'000 Schritte
+- [x] Szenen (rough, slope, stairs, ice) und Feintuning mit `--init-from`
 - [ ] Langes Training auf dem Mac
 - [ ] Reward-Experimente und Vergleich der Lernkurven
+- [ ] Feintuning auf anderen Szenen
 - [ ] Video und Ergebnisse für die Präsentation
