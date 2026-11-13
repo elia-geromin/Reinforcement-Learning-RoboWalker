@@ -6,6 +6,14 @@ Beispiele
     python train.py --algo ppo --steps 20000000   # PPO mit mehreren parallelen Umgebungen
     python train.py --steps 50000 --name test     # kurzer Funktionstest
     python train.py --resume runs/sac_xyz         # Training fortsetzen
+    python train.py --scene stairs --init-from runs/sac_v1 --name sac_stairs
+                                                  # Gelerntes auf neue Szene übertragen (Feintuning)
+
+LIVE ZUSEHEN (Fenster mit der Figur, zeigt jede Trainings-Episode):
+    mjpython train.py --live                      # macOS: mjpython statt python!
+    mjpython train.py --live --live-speed 1       # in Echtzeit (bremst das Training stark)
+    Fenster schliessen = Training läuft ohne Ansicht weiter.
+    Alternative ohne Bremsen des Trainings: in einem 2. Terminal  mjpython watch.py runs/<name>
 
 Während dem Training:  tensorboard --logdir runs
 Ergebnisse pro Lauf in runs/<name>/:
@@ -15,6 +23,7 @@ Ergebnisse pro Lauf in runs/<name>/:
     best_vecnormalize.pkl dito zum best_model (evaluate.py wählt automatisch die passende)
     monitor/*.csv         Episoden-Reward, -Länge und gelaufene Distanz (für plot_training.py)
     checkpoints/          Zwischenstände
+    latest_model.zip      aktueller Stand (alle 20'000 Schritte), für watch.py
 """
 
 import argparse
@@ -29,7 +38,8 @@ from stable_baselines3.common.callbacks import BaseCallback, CallbackList, Check
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecNormalize
 
-from robowalker_env import make_env
+from robowalker_env import RoboWalkerEnv, make_env
+from scenes import SCENES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -48,6 +58,195 @@ class WalkStatsCallback(BaseCallback):
         return True
 
 
+def _base_vec_env(env):
+    while hasattr(env, "venv"):  # VecNormalize & Co. auspacken
+        env = env.venv
+    return env
+
+
+class LiveViewCallback(BaseCallback):
+    """Zeigt die laufende Trainings-Episode (Umgebung Nr. 0) live in einem MuJoCo-Fenster.
+
+    Man sieht genau das, was der Agent gerade ausprobiert (inkl. Zufallsrauschen zum Erkunden).
+    Jedes Umfallen beendet die Episode, er startet dann neu.
+    speed: 0 = so schnell wie möglich, 1 = Echtzeit, 0.5 = halbe Geschwindigkeit, ...
+    """
+
+    def __init__(self, speed=0.0):
+        super().__init__()
+        self.speed = speed
+        self.viewer = None
+        self.episode = 0
+        self.best_distance = 0.0
+        self.last_distances = []
+
+    def _on_training_start(self):
+        from live_view import LiveViewer
+        self.base = _base_vec_env(self.training_env).envs[0].unwrapped
+        self.viewer = LiveViewer(self.base.model, self.base.data)
+
+    def _on_step(self) -> bool:
+        if self.viewer is None or not self.viewer.running:
+            return True
+        info = self.locals["infos"][0]
+        dist = info.get("x_position", 0.0)
+        if self.locals["dones"][0]:
+            self.episode += 1
+            self.best_distance = max(self.best_distance, dist)
+            self.last_distances = (self.last_distances + [dist])[-20:]
+        avg = np.mean(self.last_distances) if self.last_distances else 0.0
+        self.viewer.show(
+            ["Trainingsschritt", "Versuch Nr.", "Zeit im Versuch", "Distanz jetzt", "Ø letzte 20", "Bestwert"],
+            [f"{self.num_timesteps:,}".replace(",", "'"), str(self.episode + 1), f"{self.base.data.time:.1f} s",
+             f"{dist:+.2f} m", f"{avg:+.2f} m", f"{self.best_distance:+.2f} m"],
+            realtime_dt=self.base.dt / self.speed if self.speed > 0 else None,
+        )
+        return True
+
+    def _on_training_end(self):
+        if self.viewer is not None:
+            self.viewer.close()
+
+
+class SaveLatest(BaseCallback):
+    """Speichert regelmässig latest_model.zip (+ Normalisierung) – dafür schaut watch.py live zu."""
+
+    def __init__(self, run_dir, every):
+        super().__init__()
+        self.run_dir, self.every = run_dir, every
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.every == 0:
+            tmp = os.path.join(self.run_dir, "latest_model_tmp.zip")
+            self.model.save(tmp)  # erst fertig schreiben, dann umbenennen -> watch.py liest nie halbe Dateien
+            os.replace(tmp, os.path.join(self.run_dir, "latest_model.zip"))
+            vn = self.model.get_vec_normalize_env()
+            if vn is not None:
+                vn.save(os.path.join(self.run_dir, "latest_vecnormalize.pkl"))
+        return True
+
+
+class ProgressVideo(BaseCallback):
+    """Nimmt alle `every` Schritte ein kurzes Video mit dem aktuellen Stand auf -> runs/<name>/videos/.
+
+    Immer gleicher Startzustand (fester Seed) und deterministische Policy, damit die Videos
+    direkt vergleichbar sind. Zu Beginn eines neuen Laufs gibt es zusätzlich ein Video bei Schritt 0.
+    """
+
+    def __init__(self, run_dir, every=200_000, max_steps=500, seed=12345, scene="flat"):
+        super().__init__()
+        self.scene = scene
+        self.dir = os.path.join(run_dir, "videos")
+        self.every, self.max_steps, self.seed = every, max_steps, seed
+        self.next_at = None
+        self.env = None
+
+    def _on_training_start(self):
+        os.makedirs(self.dir, exist_ok=True)
+        self.next_at = (self.num_timesteps // self.every + 1) * self.every
+        if self.num_timesteps == 0:
+            self._record()
+
+    def _on_step(self) -> bool:
+        if self.num_timesteps >= self.next_at:
+            self._record()
+            self.next_at += self.every
+        return True
+
+    def _record(self):
+        try:
+            import imageio
+            if self.env is None:
+                self.env = RoboWalkerEnv(scene=self.scene, render_mode="rgb_array", width=512, height=384)  # durch 16 teilbar (ffmpeg)
+            vn = self.model.get_vec_normalize_env()
+            obs, _ = self.env.reset(seed=self.seed)
+            frames, dist = [self.env.render()], 0.0
+            for _ in range(self.max_steps):
+                o = vn.normalize_obs(obs) if vn is not None else obs
+                action, _ = self.model.predict(o, deterministic=True)
+                obs, _, term, _, info = self.env.step(action)
+                frames.append(self.env.render())
+                dist = info["x_position"]
+                if term:
+                    break
+            secs = (len(frames) - 1) * self.env.dt
+            path = os.path.join(self.dir, f"step_{self.num_timesteps:08d}.mp4")
+            imageio.mimsave(path, frames, fps=self.env.metadata["render_fps"])
+            print(f"Video: {os.path.basename(path)}  ({secs:.1f} s, Distanz {dist:+.2f} m)")
+            self.logger.record("video/distance_x", dist)
+            self.logger.record("video/seconds_upright", secs)
+        except Exception as e:  # ein Videofehler soll nie das Training abbrechen
+            print(f"Video bei Schritt {self.num_timesteps} fehlgeschlagen: {e}")
+
+    def _on_training_end(self):
+        if self.env is not None:
+            self.env.close()
+
+
+REPLAY_BUFFER = "replay_buffer.npz"
+_RB_FIELDS = ("observations", "next_observations", "actions", "rewards", "dones", "timeouts")
+
+
+def save_replay_buffer(model, run_dir):
+    """SAC-Erfahrungsspeicher sichern – nur der gefüllte Teil (SB3 würde den ganzen leeren
+    1-Mio.-Puffer mitschreiben, ~900 MB). Atomar: erst fertig schreiben, dann umbenennen."""
+    rb = model.replay_buffer
+    n = rb.size()
+    data = {f: getattr(rb, f)[:n] for f in _RB_FIELDS}
+    tmp = os.path.join(run_dir, "replay_buffer_tmp.npz")
+    np.savez(tmp, pos=rb.pos, full=rb.full, **data)
+    os.replace(tmp, os.path.join(run_dir, REPLAY_BUFFER))
+
+
+def load_replay_buffer(model, path):
+    rb = model.replay_buffer
+    with np.load(path) as d:
+        n = len(d["observations"])
+        for f in _RB_FIELDS:
+            getattr(rb, f)[:n] = d[f]
+        rb.pos, rb.full = int(d["pos"]), bool(d["full"])
+    return rb.size()
+
+
+class SaveReplayBuffer(BaseCallback):
+    """Sichert regelmässig den Replay-Buffer (nur SAC), damit --resume nach einem Absturz nicht leer startet.
+
+    Die Datei wächst bis ca. 900 MB (voller Puffer), darum seltener als latest_model und immer überschrieben.
+    """
+
+    def __init__(self, run_dir, every):
+        super().__init__()
+        self.run_dir, self.every = run_dir, every
+
+    def _on_step(self) -> bool:
+        if self.n_calls % self.every == 0:
+            save_replay_buffer(self.model, self.run_dir)
+        return True
+
+
+def newest_saved_state(run_dir):
+    """Neuesten gespeicherten Stand finden: final_model, latest_model oder letzter Checkpoint.
+
+    Nach einem harten Abbruch (Terminal zu, Absturz) ist final_model.zip von einer FRÜHEREN Sitzung –
+    darum zählt das Änderungsdatum, nicht der Dateiname. Gibt (model_zip, vecnormalize_pkl | None) zurück.
+    """
+    candidates = [
+        (os.path.join(run_dir, "final_model.zip"), os.path.join(run_dir, "vecnormalize.pkl")),
+        (os.path.join(run_dir, "latest_model.zip"), os.path.join(run_dir, "latest_vecnormalize.pkl")),
+    ]
+    ckpt_dir = os.path.join(run_dir, "checkpoints")
+    if os.path.isdir(ckpt_dir):
+        for f in os.listdir(ckpt_dir):
+            if f.startswith("model_") and f.endswith("_steps.zip"):
+                steps = f.split("_")[-2]
+                candidates.append((os.path.join(ckpt_dir, f),
+                                   os.path.join(ckpt_dir, f"model_vecnormalize_{steps}_steps.pkl")))
+    existing = [c for c in candidates if os.path.exists(c[0])]
+    if not existing:
+        raise FileNotFoundError(f"Kein gespeichertes Modell in {run_dir}")
+    return max(existing, key=lambda c: os.path.getmtime(c[0]))
+
+
 class SaveVecNormalizeOnBest(BaseCallback):
     """Speichert die VecNormalize-Statistik passend zum besten Modell (nur PPO)."""
 
@@ -62,15 +261,15 @@ class SaveVecNormalizeOnBest(BaseCallback):
         return True
 
 
-def build_envs(algo, n_envs, run_dir, seed):
+def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat"):
     monitor_dir = os.path.join(run_dir, "monitor")
     os.makedirs(monitor_dir, exist_ok=True)
-    vec_cls = SubprocVecEnv if n_envs > 1 else DummyVecEnv
+    vec_cls = SubprocVecEnv if (n_envs > 1 and not live) else DummyVecEnv  # live: Env im Hauptprozess
     env = make_vec_env(
-        make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_cls,
+        make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_cls, env_kwargs={"scene": scene},
         monitor_dir=monitor_dir, monitor_kwargs={"info_keywords": ("x_position",)},
     )
-    eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000)
+    eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000, env_kwargs={"scene": scene})
     if algo == "ppo":  # PPO profitiert stark von normalisierten Beobachtungen und Rewards
         env = VecNormalize(env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
         eval_env = VecNormalize(eval_env, norm_obs=True, norm_reward=False, training=False)
@@ -109,40 +308,74 @@ def main():
     p.add_argument("--device", default="cpu", help="cpu ist für diese kleinen Netze meist am schnellsten")
     p.add_argument("--eval-every", type=int, default=25_000)
     p.add_argument("--resume", default=None, help="Pfad zu einem bestehenden runs/<name>-Ordner")
+    p.add_argument("--scene", choices=SCENES, default=None,
+                   help="Gelände (Standard: flat; bei --resume das Gelände des Laufs)")
+    p.add_argument("--init-from", default=None,
+                   help="neuer Lauf, startet mit den Gewichten aus diesem runs/<name>-Ordner (Feintuning)")
+    p.add_argument("--live", action="store_true", help="Training live im MuJoCo-Fenster zeigen (macOS: mjpython)")
+    p.add_argument("--live-speed", type=float, default=0.0, help="0 = max. Tempo, 1 = Echtzeit")
+    p.add_argument("--video-every", type=int, default=200_000, help="alle N Schritte ein Video nach runs/<name>/videos/")
+    p.add_argument("--no-video", action="store_true", help="keine Fortschritts-Videos aufnehmen")
     args = p.parse_args()
 
+    if args.resume and args.init_from:
+        p.error("--resume und --init-from schliessen sich aus")
     if args.resume:
         run_dir = os.path.abspath(args.resume)
         cfg = json.load(open(os.path.join(run_dir, "config.json")))
         args.algo = cfg["algo"]
         args.n_envs = args.n_envs or cfg["n_envs"]
+        args.scene = args.scene or cfg.get("scene", "flat")
+        args.init_from = cfg.get("init_from")  # Herkunft der Gewichte in config.json behalten
     else:
+        if args.init_from:
+            args.init_from = os.path.abspath(args.init_from)
+            args.algo = json.load(open(os.path.join(args.init_from, "config.json")))["algo"]
         name = args.name or f"{args.algo}_{time.strftime('%Y%m%d_%H%M%S')}"
         run_dir = os.path.join(HERE, "runs", name)
+    args.scene = args.scene or "flat"
     n_envs = args.n_envs or (1 if args.algo == "sac" else 8)
     os.makedirs(run_dir, exist_ok=True)
-    json.dump({**vars(args), "n_envs": n_envs}, open(os.path.join(run_dir, "config.json"), "w"), indent=2)
+    json.dump({**{k: v for k, v in vars(args).items() if not k.startswith("live")}, "n_envs": n_envs}, open(os.path.join(run_dir, "config.json"), "w"), indent=2)
 
-    env, eval_env = build_envs(args.algo, n_envs, run_dir, args.seed)
+    env, eval_env = build_envs(args.algo, n_envs, run_dir, args.seed, live=args.live, scene=args.scene)
     algo_cls = SAC if args.algo == "sac" else PPO
 
     if args.resume:
-        last = os.path.join(run_dir, "final_model.zip")
-        if not os.path.exists(last):
-            ckpts = sorted(os.listdir(os.path.join(run_dir, "checkpoints")))
-            zips = [c for c in ckpts if c.endswith(".zip")]
-            last = os.path.join(run_dir, "checkpoints", sorted(zips, key=lambda c: int(c.split("_")[-2]))[-1])
-        vn = os.path.join(run_dir, "vecnormalize.pkl")
-        if args.algo == "ppo" and os.path.exists(vn):
+        last, vn = newest_saved_state(run_dir)
+        if args.algo == "ppo" and vn is not None and os.path.exists(vn):
             env = VecNormalize.load(vn, env.venv)
         model = algo_cls.load(last, env=env, device=args.device)
-        print("Fortsetzen ab", last)
+        print(f"Fortsetzen ab {os.path.relpath(last, run_dir)} ({model.num_timesteps:,} Schritte)")
+        if args.algo == "sac":
+            rb = os.path.join(run_dir, REPLAY_BUFFER)
+            if os.path.exists(rb):
+                print(f"Replay-Buffer geladen ({load_replay_buffer(model, rb):,} Erfahrungen)")
+            else:
+                # Ohne gespeicherte Erfahrungen erst wieder sammeln, statt mit fast leerem Puffer zu lernen.
+                model.learning_starts = model.num_timesteps + 10_000
+                print("Kein Replay-Buffer gefunden – sammle zuerst 10'000 neue Erfahrungen")
+    elif args.init_from:
+        # Gleicher Roboter -> gleiche Beobachtung/Aktionen -> Gewichte passen direkt.
+        # Neuer Lauf: eigener Ordner, Schrittzähler ab 0, leerer Replay-Buffer (Erfahrungen der alten Szene
+        # würden das Lernen in der neuen eher stören).
+        src, vn = newest_saved_state(args.init_from)
+        if args.algo == "ppo" and vn is not None and os.path.exists(vn):
+            env = VecNormalize.load(vn, env.venv)  # Normalisierung weiterverwenden und weiter anpassen
+            env.training = True
+        model = algo_cls.load(src, env=env, device=args.device,
+                              tensorboard_log=os.path.join(run_dir, "tb"))
+        print(f"Starte mit Gewichten aus {os.path.relpath(src, HERE)} ({model.num_timesteps:,} Schritte "
+              f"vortrainiert) in Szene '{args.scene}'")
     else:
         model = build_model(args.algo, env, run_dir, args.seed, args.device)
 
     eval_every = max(args.eval_every // n_envs, 1)
-    callbacks = CallbackList([
+    callbacks = CallbackList(([LiveViewCallback(args.live_speed)] if args.live else []) + [
         WalkStatsCallback(),
+        SaveLatest(run_dir, every=max(20_000 // n_envs, 1)),
+        *([SaveReplayBuffer(run_dir, every=100_000)] if args.algo == "sac" else []),
+        *([] if args.no_video else [ProgressVideo(run_dir, every=args.video_every, scene=args.scene)]),
         CheckpointCallback(save_freq=max(200_000 // n_envs, 1), save_path=os.path.join(run_dir, "checkpoints"),
                            name_prefix="model", save_vecnormalize=True),
         EvalCallback(eval_env, n_eval_episodes=5, eval_freq=eval_every, deterministic=True,
@@ -150,7 +383,7 @@ def main():
                      callback_on_new_best=SaveVecNormalizeOnBest(os.path.join(run_dir, "best_vecnormalize.pkl"))),
     ])
 
-    print(f"Training {args.algo.upper()} | {args.steps:,} Schritte | {n_envs} Umgebung(en) | Ordner: {run_dir}")
+    print(f"Training {args.algo.upper()} | Szene {args.scene} | {args.steps:,} Schritte | {n_envs} Umgebung(en) | Ordner: {run_dir}")
     t0 = time.time()
     try:
         model.learn(total_timesteps=args.steps, callback=callbacks,
@@ -160,6 +393,9 @@ def main():
     model.save(os.path.join(run_dir, "final_model"))
     if isinstance(env, VecNormalize):
         env.save(os.path.join(run_dir, "vecnormalize.pkl"))
+    if args.algo == "sac":
+        print("Speichere Replay-Buffer ...")
+        save_replay_buffer(model, run_dir)
     env.close()
     print(f"Fertig nach {(time.time() - t0) / 60:.1f} min. Ergebnisse: {run_dir}")
 

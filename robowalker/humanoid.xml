@@ -7,6 +7,10 @@
 <mujoco model="robowalker">
   <compiler angle="degree" inertiafromgeom="true"/>
   <option timestep="0.005" integrator="implicitfast"/>
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <quality shadowsize="4096"/>
+  </visual>
 
   <default>
     <joint limited="true" damping="1" armature="0.02" stiffness="0"/>

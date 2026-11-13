@@ -22,8 +22,11 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 |---|---|
 | `humanoid.xml` | MuJoCo-Modell und einzige Quelle der Geometrie |
 | `robowalker_env.py` | Gymnasium-Umgebung mit Beobachtung, Aktion, Reward und Abbruchbedingung |
+| `scenes.py` | Gelände-Varianten (flat, rough, slope, stairs, ice) für dieselbe Figur |
 | `train.py` | SAC- oder PPO-Training, Evaluation, Checkpoints und TensorBoard-Logs |
 | `evaluate.py` | Policy testen, Video rendern und `rollout.npz` exportieren |
+| `watch.py` | Live-Fenster: zeigt laufend den aktuellen Trainingsstand in Echtzeit |
+| `live_view.py` | MuJoCo-Live-Fenster, von `train.py --live` und `watch.py` verwendet |
 | `plot_training.py` | Lernkurven aus den Monitor-CSV-Dateien zeichnen |
 | `build_humanoid_blender.py` | Humanoid aus `humanoid.xml` in Blender aufbauen |
 | `play_in_blender.py` | Exportierte Bewegung als Blender-Animation abspielen |
@@ -75,6 +78,19 @@ Ein Training kann fortgesetzt werden:
 python train.py --resume runs/sac_v1
 ```
 
+Beim Fortsetzen wird automatisch der **neueste** gespeicherte Stand geladen
+(`final_model`, `latest_model` oder letzter Checkpoint, nach Änderungsdatum).
+Auch nach einem harten Abbruch (Terminal geschlossen, Absturz) gehen so höchstens
+20'000 Schritte verloren. Bei SAC wird zusätzlich der Replay-Buffer
+(`replay_buffer.npz`, bis ca. 900 MB) alle 100'000 Schritte und beim Beenden
+gesichert und wieder geladen. `--steps` gibt beim Fortsetzen die Anzahl
+*zusätzlicher* Schritte an. Sauber beenden: **Ctrl+C** und auf „Fertig nach …“ warten.
+
+Fortschritts-Videos: Bei Schritt 0 und danach alle 200'000 Schritte entsteht
+`runs/<name>/videos/step_XXXXXXXX.mp4` (max. 10 s, immer gleicher Start). So lässt
+sich nachverfolgen, wie der Roboter vom Umfallen zum Laufen kommt. Anpassen mit
+`--video-every 100000`, abschalten mit `--no-video`.
+
 Während des Trainings TensorBoard in einem zweiten Terminal starten:
 
 ```bash
@@ -92,7 +108,33 @@ Ein Lauf erzeugt unter `runs/<name>/` unter anderem:
 - `checkpoints/` mit Zwischenständen
 - `monitor/` mit Episodenstatistiken
 - `eval/` und `tb/` mit Evaluation und TensorBoard-Daten
+- `latest_model.zip` mit dem aktuellen Stand für `watch.py`
+- `videos/` mit Fortschritts-Videos alle 200'000 Schritte
+- bei SAC `replay_buffer.npz` zum Fortsetzen
 - bei PPO zusätzlich `vecnormalize.pkl`
+
+## Live zusehen
+
+Auf macOS braucht das Live-Fenster `mjpython` statt `python` (wird mit `mujoco`
+installiert). Maus ziehen dreht die Kamera, Scrollen zoomt. Das Fenster zu
+schliessen beendet nur die Anzeige, nicht das Training.
+
+**Variante A – das Training selbst ansehen.** Jeder Trainingsversuch wird
+angezeigt, inklusive Ausprobieren; jedes Umfallen startet einen neuen Versuch:
+
+```bash
+mjpython train.py --name sac_v1 --live
+mjpython train.py --name sac_v1 --live --live-speed 1   # Echtzeit, bremst das Training stark
+```
+
+**Variante B – Training in voller Geschwindigkeit, zweites Fenster zeigt den
+aktuellen Stand in Echtzeit.** `watch.py` lädt automatisch jeden neuen Stand,
+den `train.py` alle 20'000 Schritte als `latest_model.zip` speichert:
+
+```bash
+python train.py --name sac_v1          # Terminal 1
+mjpython watch.py runs/sac_v1          # Terminal 2
+```
 
 ## Auswertung und Lernkurven
 
@@ -144,17 +186,41 @@ Ohne weitere Einstellung verwendet `play_in_blender.py` die zuletzt geänderte
 Datei unter `runs/*/rollout.npz`. Für eine bestimmte Datei kann oben im Skript
 `ROLLOUT_PATH` gesetzt werden.
 
-# 2) Fortschritt live ansehen (zweites Terminal)
-tensorboard --logdir runs          # -> http://localhost:6006, v.a. walk/distance_x
+## Szenen und Übertragen auf neues Gelände
 
-# 3) Auswerten + Video + Export für Blender
-python evaluate.py runs/sac_v1 --episodes 5 --video runs/sac_v1/walk.mp4
-python plot_training.py runs/sac_v1
+Derselbe Roboter kann in verschiedenen Szenen laufen (`scenes.py`). Das Gelände
+wird beim Laden ergänzt, `humanoid.xml` bleibt unverändert.
 
-# 4) In Blender: robowalker.blend öffnen -> Scripting -> play_in_blender.py -> Run Script -> Leertaste
+| Szene | Gelände |
+|---|---|
+| `flat` | ebener Boden (Standard) |
+| `rough` | verstreute kleine Platten, 1–5 cm hoch |
+| `slope` | ab 2 m eine Rampe mit 8° Steigung, danach Plateau |
+| `stairs` | ab 2 m 12 Stufen à 8 cm, danach Plateau |
+| `ice` | rutschiger Boden (Reibung 0.25 statt 0.9) |
+
+Beobachtung und Aktionen sind in allen Szenen gleich. Die Höhe des Torsos wird
+über dem Boden direkt darunter gemessen, nicht über z = 0. Darum lassen sich
+Gewichte direkt übertragen. Üblicher Ablauf: auf flachem Boden lernen, dann in
+der neuen Szene als **neuen Lauf** weitertrainieren (Feintuning):
+
+```bash
+python train.py --name sac_flat                                              # 1. Grundlage
+python train.py --scene stairs --init-from runs/sac_flat --name sac_stairs   # 2. Feintuning
 ```
-Für den Bericht lohnt sich der Vergleich mehrerer Checkpoints
-(`python evaluate.py runs/sac_v1 --checkpoint 400000`) und einer Zufalls-Policy (`--random`).
+
+`--init-from` übernimmt die Gewichte (bei PPO auch die Normalisierung), beginnt
+aber mit eigenem Ordner, Schrittzähler 0 und leerem Replay-Buffer. Der
+ursprüngliche Lauf bleibt unverändert. Danach funktioniert `--resume` wie gewohnt.
+
+Ein Modell ohne Feintuning in einer anderen Szene testen (Übertragbarkeit):
+
+```bash
+python evaluate.py runs/sac_flat --scene stairs --episodes 5
+mjpython watch.py runs/sac_flat --scene slope
+```
+
+`watch.py` und `evaluate.py` verwenden ohne `--scene` die Szene des Trainingslaufs.
 
 ## Modell und Reward
 
@@ -171,9 +237,11 @@ Eine Episode endet, wenn der Torso unter 0,75 m fällt, oder spätestens nach
 der Roboter das Nicht-Umfallen lernt; stabiles Vorwärtsgehen braucht deutlich
 länger. Hüpfen oder Schlurfen sind mögliche Folgen des aktuellen Reward-Shapings.
 
-## Aktoren (Reihenfolge der Aktion)
-abdomen_y, abdomen_z, hip_l_x/z/y, knee_l, ankle_l_y/x, hip_r_x/z/y, knee_r, ankle_r_y/x,
-shoulder_l_x/y, elbow_l, shoulder_r_x/y, elbow_r. Aktion ∈ [-1, 1]^20, Moment = ctrl · gear.
+### Aktoren (Reihenfolge der Aktion)
+
+`abdomen_y`, `abdomen_z`, `hip_l_x/z/y`, `knee_l`, `ankle_l_y/x`,
+`hip_r_x/z/y`, `knee_r`, `ankle_r_y/x`, `shoulder_l_x/y`, `elbow_l`,
+`shoulder_r_x/y`, `elbow_r`. Aktion: `[-1, 1]^20`, Moment: `ctrl * gear`.
 
 ## Status
 - [x] Modell in MuJoCo und Blender, Gelenke getestet

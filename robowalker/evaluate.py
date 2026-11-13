@@ -8,12 +8,14 @@ Beispiele
     python evaluate.py runs/<lauf> --model final                # final_model statt best_model
     python evaluate.py runs/<lauf> --checkpoint 400000          # einen Zwischenstand ansehen
     python evaluate.py --random                                 # Zufalls-Policy (Vergleich im Bericht)
+    python evaluate.py runs/<lauf> --scene stairs --episodes 5  # in anderer Szene testen (Übertragbarkeit)
 
 Ausgabe: rollout.npz im Lauf-Ordner (bzw. --out) mit den Posen aller Bodies pro Frame.
 Diese Datei liest play_in_blender.py ein.
 """
 
 import argparse
+import json
 import os
 
 import gymnasium as gym
@@ -22,6 +24,15 @@ from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from robowalker_env import RoboWalkerEnv, make_env
+from scenes import SCENES
+
+
+def run_scene(run_dir, scene):
+    """Szene: --scene, sonst die des Trainingslaufs (config.json), sonst flat."""
+    if scene:
+        return scene
+    cfg = os.path.join(run_dir or "", "config.json")
+    return json.load(open(cfg)).get("scene", "flat") if run_dir and os.path.exists(cfg) else "flat"
 
 
 def load_policy(run_dir, which, checkpoint):
@@ -81,13 +92,16 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--video", default=None, help="MP4-Datei (benötigt: pip install imageio[ffmpeg])")
     p.add_argument("--out", default=None, help="Pfad für rollout.npz")
+    p.add_argument("--scene", choices=SCENES, default=None, help="Gelände (Standard: das des Trainingslaufs)")
     args = p.parse_args()
 
     if not args.random and not args.run:
         p.error("Bitte einen Lauf-Ordner angeben oder --random verwenden.")
 
     policy, vecnorm = (None, None) if args.random else load_policy(args.run, args.model, args.checkpoint)
-    env = RoboWalkerEnv(render_mode="rgb_array" if args.video else None)
+    scene = run_scene(args.run, args.scene)
+    print(f"Szene: {scene}")
+    env = RoboWalkerEnv(scene=scene, render_mode="rgb_array" if args.video else None)
     env = gym.wrappers.TimeLimit(env, max_episode_steps=1000)
     base = env.unwrapped
 

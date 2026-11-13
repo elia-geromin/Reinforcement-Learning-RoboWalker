@@ -4,7 +4,8 @@ RoboWalker – Gymnasium-Umgebung (MuJoCo) für das RL-Projekt.
 Aufgabe:  Der Humanoide soll möglichst schnell in +x-Richtung laufen, ohne umzufallen.
 
 Beobachtung (51 Werte)
-    qpos[2:]   Höhe des Torsos, Orientierung (Quaternion), 20 Gelenkwinkel   (25)
+    qpos[2:]   Höhe des Torsos ÜBER DEM BODEN darunter, Orientierung (Quaternion),
+               20 Gelenkwinkel                                              (25)
     qvel       Geschwindigkeiten: Torso linear+angular (6), 20 Gelenke       (26)
     -> x/y-Position wird weggelassen, damit die Policy ortsunabhängig ist.
 
@@ -18,10 +19,15 @@ Belohnung pro Schritt
        - w_ctrl * sum(a^2)              (Energie-/Kraftaufwand)
        - w_lateral * |v_y|              (seitliches Abdriften)
 
+Szenen (scenes.py): flat, rough, slope, stairs, ice – gleicher Roboter, anderes Gelände.
+    Beobachtung und Aktionen sind überall gleich -> Gewichte übertragbar.
+
 Episodenende
-    terminated: Torso-Höhe ausserhalb [min_height, max_height]  (= umgefallen)
+    terminated: Torso-Höhe über Boden ausserhalb [min_height, max_height]  (= umgefallen)
     truncated : nach max_episode_steps (Standard 1000 Schritte = 20 s)
 """
+
+from __future__ import annotations
 
 import os
 
@@ -29,6 +35,8 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 from gymnasium import spaces
+
+from scenes import TERRAIN_GROUP, build_model
 
 DEFAULT_XML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "humanoid.xml")
 
@@ -39,6 +47,7 @@ class RoboWalkerEnv(gym.Env):
     def __init__(
         self,
         xml_path: str = DEFAULT_XML,
+        scene: str = "flat",
         frame_skip: int = 4,              # 4 x 5 ms = 20 ms pro Aktion (50 Hz)
         w_forward: float = 1.25,
         w_healthy: float = 5.0,
@@ -52,7 +61,8 @@ class RoboWalkerEnv(gym.Env):
         width: int = 640,
         height: int = 480,
     ):
-        self.model = mujoco.MjModel.from_xml_path(xml_path)
+        self.scene = scene
+        self.model = build_model(xml_path, scene)
         self.data = mujoco.MjData(self.model)
         self.frame_skip = frame_skip
         self.dt = self.model.opt.timestep * frame_skip
@@ -63,6 +73,9 @@ class RoboWalkerEnv(gym.Env):
         self.reset_noise = reset_noise
 
         self.torso_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "torso")
+        self._terrain_mask = np.zeros(6, dtype=np.uint8)
+        self._terrain_mask[TERRAIN_GROUP] = 1
+        self._ray_hit = np.zeros(1, dtype=np.int32)
         self.init_qpos = self.model.qpos0.copy()
         self.init_qvel = np.zeros(self.model.nv)
 
@@ -76,8 +89,17 @@ class RoboWalkerEnv(gym.Env):
         self._width, self._height = width, height
 
     # ------------------------------------------------------------------ Helfer
+    def _torso_height(self):
+        """Torso-Höhe über dem Gelände direkt darunter (auf ebenem Boden = qpos[2])."""
+        z = self.data.qpos[2]
+        dist = mujoco.mj_ray(self.model, self.data, self.data.qpos[:3], np.array([0.0, 0.0, -1.0]),
+                             self._terrain_mask, 1, -1, self._ray_hit)
+        return z if dist < 0 else dist
+
     def _obs(self):
-        return np.concatenate([self.data.qpos[2:], np.clip(self.data.qvel, -50, 50)])
+        qpos = self.data.qpos[2:].copy()
+        qpos[0] = self._torso_height()
+        return np.concatenate([qpos, np.clip(self.data.qvel, -50, 50)])
 
     def _com_xy(self):
         return self.data.subtree_com[self.torso_id][:2].copy()
@@ -103,7 +125,7 @@ class RoboWalkerEnv(gym.Env):
         com_after = self._com_xy()
 
         vel = (com_after - com_before) / self.dt
-        height = self.data.qpos[2]
+        height = self._torso_height()
         up_z = self.data.xmat[self.torso_id][8]      # z-Komponente der Torso-z-Achse (1 = aufrecht)
         healthy = self.min_height < height < self.max_height
 
@@ -118,6 +140,7 @@ class RoboWalkerEnv(gym.Env):
             "x_position": self.data.qpos[0],
             "x_velocity": vel[0],
             "height": height,
+            "z_position": self.data.qpos[2],
             "r_forward": r_forward,
             "r_healthy": r_healthy,
             "r_upright": r_upright,
