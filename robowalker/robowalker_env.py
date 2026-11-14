@@ -13,24 +13,24 @@ Beobachtung (51 Werte)
 Aktion (20 Werte in [-1, 1])
     Ein Wert pro Motor; Drehmoment = Aktion * gear (siehe humanoid.xml).
 
-Belohnung pro Schritt (Reward v2, Standardgewichte in Klammern)
-    + w_forward * min(v_x, v_target)          (2.0, 1.3 m/s)  vorwärts bis zum Zieltempo
+Belohnung pro Schritt (Reward v2.1, Standardgewichte in Klammern)
+    + w_forward * min(v_x, v_target)          (3.0, 1.3 m/s)  vorwärts bis zum Zieltempo
     - w_overspeed * max(0, v_x - v_target)    (1.0)   zu schnell -> Abzug statt Bonus
-    + w_healthy                               (2.0)   Bonus fürs Nicht-Umfallen (siehe unten)
+    + w_healthy                               (2.5)   Bonus fürs Nicht-Umfallen
     + w_upright * exp(-(Neigung/0.3 rad)^2)   (1.0)   Torso aufrecht (5° ~ 0.97, 15° ~ 0.47)
     - w_heading * |Gier-Winkel Torso|         (0.5)   Oberkörper nach vorne gerichtet, nicht verdreht
-    - w_angvel * |omega_Torso|^2              (0.01)  kein Wackeln/Schaukeln des Oberkörpers
-    - w_ctrl * sum(a^2)                       (0.1)   Energie-/Kraftaufwand
-    - w_smooth * sum((a - a_vorher)^2)        (0.05)  keine ruckartigen Motorwechsel
+    - w_angvel * |omega_Torso|^2              (0.005)  kein Wackeln/Schaukeln des Oberkörpers
+    - w_ctrl * sum(a^2)                       (0.05)  Energie-/Kraftaufwand
+    - w_smooth * sum((a - a_vorher)^2)        (0.02)  keine ruckartigen Motorwechsel
     - w_arm * Armabweichung^2                 (0.3)   Arme locker hängend statt steif ausgestreckt
     + w_air * clip(Luftzeit - 0.3 s, -0.1, 0.3) (10)  pro Fussaufsetzen: richtige Schritte statt Schlurfen
     - w_flight * (beide Füsse in der Luft)    (0.5)   Gehen statt Hüpfen/Rennen
     - w_slip * sum(v_Fuss_xy^2 bei Bodenkontakt) (0.2) Füsse rutschen nicht über den Boden
     - w_lateral * |v_y|                       (0.2)   seitliches Abdriften
 
-    r = w_healthy + max(0, Summe aller anderen Terme)   -> Leben ist immer mindestens w_healthy wert.
+    r = Summe aller Terme (Reward v2.1; v2.0 kappte die Formungs-Terme bei 0 -> er lernte nur Stehen)
 
-    Pro Schritt etwa (vor Strafen): stehen ~3 | gehen 1,3 m/s ~5,6 | rennen 3 m/s ~3,9.
+    Pro Schritt etwa: zufällig zappeln ~1 | stehen ~2,5 | gut gehen 1,3 m/s ~6,5 | rennen 3 m/s ~4,5.
     Umfallen beendet die Episode und kostet alle künftigen Boni.
     Begründung und Vergleich mit Reward v1: README.md, Abschnitt "Modell und Reward".
 
@@ -65,17 +65,17 @@ class RoboWalkerEnv(gym.Env):
         xml_path: str = DEFAULT_XML,
         scene: str = "flat",
         frame_skip: int = 4,              # 4 x 5 ms = 20 ms pro Aktion (50 Hz)
-        # --- Reward v2 (2026-11-14): ruhiges, menschenähnliches Gehen statt Rennen ---
-        w_forward: float = 2.0,           # Bonus pro m/s, aber nur bis v_target
+        # --- Reward v2.1 (2026-11-14): ruhiges, menschenähnliches Gehen statt Rennen ---
+        w_forward: float = 3.0,           # Bonus pro m/s, aber nur bis v_target (v2.0: 2.0)
         v_target: float = 1.3,            # Zieltempo Gehen (Mensch ~1,3-1,5 m/s); v1: unbegrenzt
         w_overspeed: float = 1.0,         # Abzug pro m/s über v_target
-        w_healthy: float = 2.0,
+        w_healthy: float = 2.5,           # v2.0: 2.0; hoch genug, dass Leben auch mit Strafen positiv bleibt
         w_upright: float = 1.0,           # v1: 0.5 * up_z (zu schwach, er lehnte sich stark zurück)
         upright_sigma: float = 0.3,       # rad; Breite der Aufrecht-Glocke
         w_heading: float = 0.5,           # Torso soll nach vorne schauen (v1: nichts)
-        w_angvel: float = 0.01,           # Torso-Drehgeschwindigkeit (v1: nichts)
-        w_ctrl: float = 0.1,              # v1: 0.05
-        w_smooth: float = 0.05,           # Aktionsänderung (v1: nichts)
+        w_angvel: float = 0.005,          # Torso-Drehgeschwindigkeit (v1: nichts, v2.0: 0.01)
+        w_ctrl: float = 0.05,             # v1: 0.05, v2.0: 0.1 (zu hoch: Stehen allein kostete ~0.9)
+        w_smooth: float = 0.02,           # Aktionsänderung (v1: nichts, v2.0: 0.05)
         w_arm: float = 0.3,               # Arme nahe Ruhehaltung (v1: nichts)
         w_air: float = 10.0,              # Luftzeit beim Fussaufsetzen (v1: nichts)
         air_target: float = 0.3,          # s; kürzere Schritte = Schlurfen -> Abzug
@@ -219,11 +219,11 @@ class RoboWalkerEnv(gym.Env):
 
         shaping = (r_forward + r_upright + r_air
                    - c_overspeed - c_heading - c_angvel - c_ctrl - c_smooth - c_arm - c_flight - c_slip - c_lateral)
-        # Formungs-Terme nach unten bei 0 begrenzen, Steh-Bonus erst danach addieren: So ist jeder Schritt
-        # am Leben mindestens w_healthy wert und Umfallen lohnt sich nie – auch nicht am Anfang, wenn die
-        # vielen Strafen bei zufälligen Bewegungen grösser sind als die Boni (wie "only_positive_rewards"
-        # in legged_gym). Sobald er gut läuft, ist shaping > 0 und alle Strafen wirken voll.
-        reward = r_healthy + max(shaping, 0.0)
+        # Keine Begrenzung mehr (v2.0 hatte max(shaping, 0)): Die Summe war bei fast jedem Verhalten < 0,
+        # wurde auf 0 gekappt, und damit war jeder Schritt genau w_healthy wert – egal ob er stand oder
+        # ging. Ohne Unterschied im Reward lernte er nur Stehenbleiben. Stattdessen sind die Gewichte so
+        # gewählt, dass auch zufälliges Zappeln pro Schritt noch > 0 bringt (Umfallen lohnt sich nicht).
+        reward = r_healthy + shaping
 
         info = {
             "x_position": self.data.qpos[0],
