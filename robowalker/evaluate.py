@@ -23,7 +23,7 @@ import numpy as np
 from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-from robowalker_env import RoboWalkerEnv, make_env
+from robowalker_env import RoboWalkerEnv, make_env, reward_from_run
 from scenes import SCENES
 
 
@@ -101,7 +101,7 @@ def main():
     policy, vecnorm = (None, None) if args.random else load_policy(args.run, args.model, args.checkpoint)
     scene = run_scene(args.run, args.scene)
     print(f"Szene: {scene}")
-    env = RoboWalkerEnv(scene=scene, render_mode="rgb_array" if args.video else None)
+    env = RoboWalkerEnv(scene=scene, **reward_from_run(args.run), render_mode="rgb_array" if args.video else None)
     env = gym.wrappers.TimeLimit(env, max_episode_steps=1000)
     base = env.unwrapped
 

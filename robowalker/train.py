@@ -8,6 +8,8 @@ Beispiele
     python train.py --resume runs/sac_xyz         # Training fortsetzen
     python train.py --scene stairs --init-from runs/sac_v1 --name sac_stairs
                                                   # Gelerntes auf neue Szene übertragen (Feintuning)
+    python train.py --name sac_v3a --reward w_arm=0.15,w_air=5
+                                                  # Reward-Variante: nur diese Gewichte weichen ab
 
 LIVE ZUSEHEN (Fenster mit der Figur, zeigt jede Trainings-Episode):
     mjpython train.py --live                      # macOS: mjpython statt python!
@@ -38,7 +40,7 @@ from stable_baselines3.common.callbacks import BaseCallback, CallbackList, Check
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv, VecNormalize
 
-from robowalker_env import RoboWalkerEnv, make_env
+from robowalker_env import REWARD_DEFAULTS, RoboWalkerEnv, make_env, parse_reward, reward_table
 from scenes import SCENES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -133,9 +135,9 @@ class ProgressVideo(BaseCallback):
     direkt vergleichbar sind. Zu Beginn eines neuen Laufs gibt es zusätzlich ein Video bei Schritt 0.
     """
 
-    def __init__(self, run_dir, every=200_000, max_steps=500, seed=12345, scene="flat"):
+    def __init__(self, run_dir, every=200_000, max_steps=500, seed=12345, scene="flat", reward=None):
         super().__init__()
-        self.scene = scene
+        self.scene, self.reward = scene, reward or {}
         self.dir = os.path.join(run_dir, "videos")
         self.every, self.max_steps, self.seed = every, max_steps, seed
         self.next_at = None
@@ -157,7 +159,7 @@ class ProgressVideo(BaseCallback):
         try:
             import imageio
             if self.env is None:
-                self.env = RoboWalkerEnv(scene=self.scene, render_mode="rgb_array", width=512, height=384)  # durch 16 teilbar (ffmpeg)
+                self.env = RoboWalkerEnv(scene=self.scene, **self.reward, render_mode="rgb_array", width=512, height=384)  # durch 16 teilbar (ffmpeg)
             vn = self.model.get_vec_normalize_env()
             obs, _ = self.env.reset(seed=self.seed)
             frames, dist = [self.env.render()], 0.0
@@ -261,15 +263,15 @@ class SaveVecNormalizeOnBest(BaseCallback):
         return True
 
 
-def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat"):
+def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=None):
     monitor_dir = os.path.join(run_dir, "monitor")
     os.makedirs(monitor_dir, exist_ok=True)
     vec_cls = SubprocVecEnv if (n_envs > 1 and not live) else DummyVecEnv  # live: Env im Hauptprozess
     env = make_vec_env(
-        make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_cls, env_kwargs={"scene": scene},
+        make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_cls, env_kwargs={"scene": scene, **(reward or {})},
         monitor_dir=monitor_dir, monitor_kwargs={"info_keywords": ("x_position",)},
     )
-    eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000, env_kwargs={"scene": scene})
+    eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000, env_kwargs={"scene": scene, **(reward or {})})
     if algo == "ppo":  # PPO profitiert stark von normalisierten Beobachtungen und Rewards
         env = VecNormalize(env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
         eval_env = VecNormalize(eval_env, norm_obs=True, norm_reward=False, training=False)
@@ -298,6 +300,62 @@ def build_model(algo, env, run_dir, seed, device):
     )
 
 
+def write_weights_md(run_dir, args, reward, n_envs):
+    """runs/<name>/GEWICHTE.md: mit welchen Gewichten dieser Lauf trainiert – fürs spätere Archivieren.
+    Wird nur beim ersten Start geschrieben; Beobachtungen danach von Hand ergänzen."""
+    path = os.path.join(run_dir, "GEWICHTE.md")
+    if os.path.exists(path):
+        return
+    name = os.path.basename(run_dir)
+    changed = ", ".join(f"`{k}={v:g}`" for k, v in reward.items()) or "keine (Standard v2.1)"
+    cmd = f"python train.py --name {name}" + (f" --reward {','.join(f'{k}={v:g}' for k, v in reward.items())}" if reward else "")
+    text = f"""# Lauf `{name}`
+
+Gestartet: {time.strftime('%d.%m.%Y %H:%M')}
+Beschreibung: {args.note or '-'}
+
+Abweichungen vom Standard-Reward v2.1: {changed}
+
+Startbefehl: `{cmd}`
+
+| Einstellung | Wert |
+|---|---|
+| Algorithmus | {args.algo.upper()} |
+| Szene | {args.scene} |
+| Umgebungen | {n_envs} |
+| Seed | {args.seed} |
+| Weitertrainiert von | {args.init_from or '- (frischer Start)'} |
+
+## Reward-Gewichte
+
+{reward_table(reward)}
+
+Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
+
+## Beobachtungen
+
+_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+"""
+    open(path, "w").write(text)
+
+
+EXPERIMENTS_MD = os.path.join(HERE, "EXPERIMENTE.md")
+
+
+def log_experiment(run_dir, args, reward):
+    """Trägt einen NEUEN Lauf ins Startprotokoll am Ende von EXPERIMENTE.md ein (nicht bei --resume,
+    nicht für Testläufe, deren Name mit '_' oder 'test' beginnt)."""
+    name = os.path.basename(run_dir)
+    if name.startswith(("_", "test")) or not os.path.exists(EXPERIMENTS_MD):
+        return
+    changed = ", ".join(f"{k}={v:g}" for k, v in reward.items()) or "Standard v2.1"
+    rel = os.path.relpath(os.path.join(run_dir, "GEWICHTE.md"), HERE)
+    row = (f"| {time.strftime('%d.%m.%Y %H:%M')} | `{name}` | {changed} | {args.scene} | "
+           f"{os.path.basename(args.init_from) if args.init_from else '-'} | {args.note or '-'} | [{rel}]({rel}) |\n")
+    with open(EXPERIMENTS_MD, "a") as f:
+        f.write(row)
+
+
 def main():
     p = argparse.ArgumentParser(description="RoboWalker mit RL trainieren")
     p.add_argument("--algo", choices=["sac", "ppo"], default="sac")
@@ -316,10 +374,23 @@ def main():
     p.add_argument("--live-speed", type=float, default=0.0, help="0 = max. Tempo, 1 = Echtzeit")
     p.add_argument("--video-every", type=int, default=200_000, help="alle N Schritte ein Video nach runs/<name>/videos/")
     p.add_argument("--no-video", action="store_true", help="keine Fortschritts-Videos aufnehmen")
+    p.add_argument("--reward", default=None,
+                   help="Reward-Variante, z.B. 'w_arm=0.15,w_air=5'. Nicht genannte Gewichte = Standard. "
+                        f"Möglich: {', '.join(REWARD_DEFAULTS)}")
+    p.add_argument("--note", default="", help="kurze Beschreibung der Variante (landet in GEWICHTE.md)")
+    p.add_argument("--threads", type=int, default=1,
+                   help="PyTorch-Threads pro Lauf (1 = mehrere Läufe parallel bremsen sich nicht gegenseitig)")
     args = p.parse_args()
 
     if args.resume and args.init_from:
         p.error("--resume und --init-from schliessen sich aus")
+    if args.resume and args.reward:
+        p.error("--reward geht nicht mit --resume: ein Lauf behält seine Gewichte (aus config.json)")
+    torch.set_num_threads(args.threads)
+    try:
+        reward = parse_reward(args.reward)
+    except ValueError as e:
+        p.error(str(e))
     if args.resume:
         run_dir = os.path.abspath(args.resume)
         cfg = json.load(open(os.path.join(run_dir, "config.json")))
@@ -327,6 +398,11 @@ def main():
         args.n_envs = args.n_envs or cfg["n_envs"]
         args.scene = args.scene or cfg.get("scene", "flat")
         args.init_from = cfg.get("init_from")  # Herkunft der Gewichte in config.json behalten
+        # Gewichte des Laufs: 'reward_weights' (alle, Stand beim ersten Start), sonst nur die Abweichungen
+        # 'reward' (ältere Läufe), sonst {} = Standard. So ändern spätere Standardwerte nie einen
+        # laufenden Versuch.
+        reward = cfg.get("reward_weights") or cfg.get("reward", {})
+        args.note = args.note or cfg.get("note", "")
     else:
         if args.init_from:
             args.init_from = os.path.abspath(args.init_from)
@@ -336,9 +412,17 @@ def main():
     args.scene = args.scene or "flat"
     n_envs = args.n_envs or (1 if args.algo == "sac" else 8)
     os.makedirs(run_dir, exist_ok=True)
-    json.dump({**{k: v for k, v in vars(args).items() if not k.startswith("live")}, "n_envs": n_envs}, open(os.path.join(run_dir, "config.json"), "w"), indent=2)
+    skip = ("live", "reward", "threads")
+    full = {**REWARD_DEFAULTS, **reward}                                         # alle Gewichte
+    reward = {k: v for k, v in full.items() if REWARD_DEFAULTS.get(k) != v}       # nur Abweichungen
+    json.dump({**{k: v for k, v in vars(args).items() if not k.startswith(skip)}, "n_envs": n_envs,
+               "reward": reward, "reward_weights": full},
+              open(os.path.join(run_dir, "config.json"), "w"), indent=2)
+    write_weights_md(run_dir, args, reward, n_envs)
+    if not args.resume:
+        log_experiment(run_dir, args, reward)
 
-    env, eval_env = build_envs(args.algo, n_envs, run_dir, args.seed, live=args.live, scene=args.scene)
+    env, eval_env = build_envs(args.algo, n_envs, run_dir, args.seed, live=args.live, scene=args.scene, reward=full)
     algo_cls = SAC if args.algo == "sac" else PPO
 
     if args.resume:
@@ -375,7 +459,7 @@ def main():
         WalkStatsCallback(),
         SaveLatest(run_dir, every=max(20_000 // n_envs, 1)),
         *([SaveReplayBuffer(run_dir, every=100_000)] if args.algo == "sac" else []),
-        *([] if args.no_video else [ProgressVideo(run_dir, every=args.video_every, scene=args.scene)]),
+        *([] if args.no_video else [ProgressVideo(run_dir, every=args.video_every, scene=args.scene, reward=full)]),
         CheckpointCallback(save_freq=max(200_000 // n_envs, 1), save_path=os.path.join(run_dir, "checkpoints"),
                            name_prefix="model", save_vecnormalize=True),
         EvalCallback(eval_env, n_eval_episodes=5, eval_freq=eval_every, deterministic=True,
@@ -383,6 +467,8 @@ def main():
                      callback_on_new_best=SaveVecNormalizeOnBest(os.path.join(run_dir, "best_vecnormalize.pkl"))),
     ])
 
+    if reward:
+        print("Reward-Variante: " + ", ".join(f"{k}={v:g}" for k, v in reward.items()))
     print(f"Training {args.algo.upper()} | Szene {args.scene} | {args.steps:,} Schritte | {n_envs} Umgebung(en) | Ordner: {run_dir}")
     t0 = time.time()
     try:

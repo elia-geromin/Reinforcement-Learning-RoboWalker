@@ -263,6 +263,52 @@ class RoboWalkerEnv(gym.Env):
             self._renderer = None
 
 
+# ---------------------------------------------------------------------- Reward-Varianten
+import inspect as _inspect
+import json as _json
+
+# Alle Gewichte/Schwellen, die sich pro Lauf mit  train.py --reward k=v,k=v  ändern lassen
+REWARD_DEFAULTS = {
+    k: p.default for k, p in _inspect.signature(RoboWalkerEnv.__init__).parameters.items()
+    if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "min_up_z", "min_height", "max_height")
+}
+
+
+def parse_reward(text):
+    """'w_arm=0.15,v_target=1.0' -> {'w_arm': 0.15, 'v_target': 1.0}; prüft die Namen."""
+    out = {}
+    for part in filter(None, (t.strip() for t in (text or "").split(","))):
+        if "=" not in part:
+            raise ValueError(f"'{part}': erwartet name=wert")
+        k, v = (x.strip() for x in part.split("=", 1))
+        if k not in REWARD_DEFAULTS:
+            raise ValueError(f"Unbekanntes Reward-Gewicht '{k}'. Möglich: {', '.join(REWARD_DEFAULTS)}")
+        out[k] = float(v)
+    return out
+
+
+def reward_from_run(run_dir):
+    """Reward-Gewichte eines Laufs aus runs/<name>/config.json.
+
+    Bevorzugt 'reward_weights' (ALLE Gewichte beim Start, unabhängig von späteren Änderungen der
+    Standardwerte), sonst 'reward' (nur Abweichungen), sonst {} = aktuelle Standardwerte."""
+    cfg = os.path.join(run_dir or "", "config.json")
+    if not (run_dir and os.path.exists(cfg)):
+        return {}
+    c = _json.load(open(cfg))
+    return c.get("reward_weights") or c.get("reward", {})
+
+
+def reward_table(overrides):
+    """Markdown-Tabelle aller wirksamen Gewichte; geänderte sind fett markiert."""
+    rows = ["| Gewicht | Wert | Standard (v2.1) |", "|---|---|---|"]
+    for k, d in REWARD_DEFAULTS.items():
+        v = overrides.get(k, d)
+        mark = "**" if k in overrides and overrides[k] != d else ""
+        rows.append(f"| `{k}` | {mark}{v:g}{mark} | {d:g} |")
+    return "\n".join(rows)
+
+
 def make_env(**kwargs):
     """Erstellt die Umgebung inkl. Zeitlimit (für Vektor-Envs und Subprozesse)."""
     return gym.wrappers.TimeLimit(RoboWalkerEnv(**kwargs), max_episode_steps=1000)

@@ -23,7 +23,7 @@ from stable_baselines3 import PPO, SAC
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from live_view import LiveViewer
-from robowalker_env import RoboWalkerEnv, make_env
+from robowalker_env import RoboWalkerEnv, make_env, reward_from_run
 from scenes import SCENES
 
 
@@ -70,7 +70,7 @@ def main():
 
     scene = run_scene(args.run, args.scene)
     print(f"Szene: {scene}")
-    env = gym.wrappers.TimeLimit(RoboWalkerEnv(scene=scene), max_episode_steps=1000)
+    env = gym.wrappers.TimeLimit(RoboWalkerEnv(scene=scene, **reward_from_run(args.run)), max_episode_steps=1000)
     base = env.unwrapped
     viewer = LiveViewer(base.model, base.data)
 

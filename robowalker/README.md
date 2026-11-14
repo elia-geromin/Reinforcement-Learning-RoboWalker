@@ -47,6 +47,7 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `robowalker.blend` | vorbereitete Blender-Szene |
 | `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
 | `runs/` | lokale Trainingsausgaben; wird nicht versioniert |
+| `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (wird von `train.py` nachgeführt) |
 | `archiv/` | archivierte Videos und Modelle früherer Reward-Versionen (v1 `sac_v1`, v2.0 `sac_v2`), jeweils mit `GEWICHTE.md` |
 
 ## Installation
@@ -86,6 +87,26 @@ Alternativ PPO mit standardmässig acht parallelen Umgebungen:
 ```bash
 python train.py --algo ppo --steps 20000000 --name ppo_v1
 ```
+
+### Reward-Varianten parallel testen
+
+Einzelne Gewichte lassen sich pro Lauf ändern, ohne den Code anzufassen. Nicht genannte
+Gewichte behalten den Standardwert (Reward v2.1):
+
+```bash
+python train.py --name sac_v3b --reward w_upright=2 --note "Aufrecht-Belohnung verdoppelt"
+```
+
+Alle Gewichte werden in `runs/<name>/config.json` (`reward_weights`) gespeichert. `--resume`,
+`watch.py` und `evaluate.py` übernehmen sie automatisch. Beim Fortsetzen ist `--reward`
+nicht erlaubt, ein Lauf behält immer seine Gewichte. Zusätzlich entsteht
+`runs/<name>/GEWICHTE.md`, und der Lauf wird in **`EXPERIMENTE.md`** eingetragen. Dort steht
+die Übersicht aller Läufe mit Ergebnis und Ablageort.
+
+Mehrere Läufe gleichzeitig: jeder mit eigenem `--name` (nie zwei Prozesse im selben Ordner)
+und je einem eigenen Terminal. Auf einem Mac mit 4 Leistungskernen sind 3–4 parallele
+SAC-Läufe sinnvoll. Jeder Lauf nutzt standardmässig nur einen PyTorch-Thread (`--threads 1`),
+damit sie sich nicht gegenseitig ausbremsen.
 
 Ein Training kann fortgesetzt werden:
 
