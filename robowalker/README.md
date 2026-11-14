@@ -1,5 +1,19 @@
 # RoboWalker
 
+
+Erstes starten:
+cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && caffeinate -i python train.py --name sac_v2 --steps 1000000000000
+
+Zuschauen:
+cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && mjpython watch.py runs/sac_v2
+
+Nach Stopp (CTRL + C) weiterfahren:
+cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && caffeinate -i python train.py --resume runs/sac_v2 --steps 1000000000000
+
+TensorBoard:
+cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && tensorboard --logdir runs
+
+
 RoboWalker ist ein einfacher humanoider Roboter (ca. 1,58 m, 46 kg, 20 Motoren),
 der mit Reinforcement Learning das Gehen lernen soll.
 
