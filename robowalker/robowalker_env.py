@@ -1,7 +1,8 @@
 """
 RoboWalker – Gymnasium-Umgebung (MuJoCo) für das RL-Projekt.
 
-Aufgabe:  Der Humanoide soll möglichst schnell in +x-Richtung laufen, ohne umzufallen.
+Aufgabe:  Der Humanoide soll in +x-Richtung GEHEN (Zieltempo ca. 1,3 m/s), aufrecht, ruhig und
+          möglichst menschenähnlich – nicht so schnell wie möglich rennen.
 
 Beobachtung (51 Werte)
     qpos[2:]   Höhe des Torsos ÜBER DEM BODEN darunter, Orientierung (Quaternion),
@@ -12,22 +13,33 @@ Beobachtung (51 Werte)
 Aktion (20 Werte in [-1, 1])
     Ein Wert pro Motor; Drehmoment = Aktion * gear (siehe humanoid.xml).
 
-Belohnung pro Schritt (Standardgewichte in Klammern)
-    r =  w_forward * v_x      (2.0)     Vorwärtsgeschwindigkeit des Schwerpunkts, m/s
-       + w_healthy            (2.0)     Bonus fürs Nicht-Umfallen
-       + w_upright * up_z     (0.5)     Torso aufrecht: z-Komponente der Torso-Hochachse
-       - w_ctrl * sum(a^2)    (0.05)    Energie-/Kraftaufwand
-       - w_lateral * |v_y|    (0.2)     seitliches Abdriften
+Belohnung pro Schritt (Reward v2, Standardgewichte in Klammern)
+    + w_forward * min(v_x, v_target)          (2.0, 1.3 m/s)  vorwärts bis zum Zieltempo
+    - w_overspeed * max(0, v_x - v_target)    (1.0)   zu schnell -> Abzug statt Bonus
+    + w_healthy                               (2.0)   Bonus fürs Nicht-Umfallen (siehe unten)
+    + w_upright * exp(-(Neigung/0.3 rad)^2)   (1.0)   Torso aufrecht (5° ~ 0.97, 15° ~ 0.47)
+    - w_heading * |Gier-Winkel Torso|         (0.5)   Oberkörper nach vorne gerichtet, nicht verdreht
+    - w_angvel * |omega_Torso|^2              (0.01)  kein Wackeln/Schaukeln des Oberkörpers
+    - w_ctrl * sum(a^2)                       (0.1)   Energie-/Kraftaufwand
+    - w_smooth * sum((a - a_vorher)^2)        (0.05)  keine ruckartigen Motorwechsel
+    - w_arm * Armabweichung^2                 (0.3)   Arme locker hängend statt steif ausgestreckt
+    + w_air * clip(Luftzeit - 0.3 s, -0.1, 0.3) (10)  pro Fussaufsetzen: richtige Schritte statt Schlurfen
+    - w_flight * (beide Füsse in der Luft)    (0.5)   Gehen statt Hüpfen/Rennen
+    - w_slip * sum(v_Fuss_xy^2 bei Bodenkontakt) (0.2) Füsse rutschen nicht über den Boden
+    - w_lateral * |v_y|                       (0.2)   seitliches Abdriften
 
-    Pro Schritt etwa: stehen 2.5 | gehen 1 m/s 4.5 | rennen 3 m/s 8.5.
-    Umfallen beendet die Episode und kostet alle künftigen Boni -> sich nach vorne
-    fallen lassen lohnt sich nicht.
+    r = w_healthy + max(0, Summe aller anderen Terme)   -> Leben ist immer mindestens w_healthy wert.
+
+    Pro Schritt etwa (vor Strafen): stehen ~3 | gehen 1,3 m/s ~5,6 | rennen 3 m/s ~3,9.
+    Umfallen beendet die Episode und kostet alle künftigen Boni.
+    Begründung und Vergleich mit Reward v1: README.md, Abschnitt "Modell und Reward".
 
 Szenen (scenes.py): flat, rough, slope, stairs, ice – gleicher Roboter, anderes Gelände.
     Beobachtung und Aktionen sind überall gleich -> Gewichte übertragbar.
 
 Episodenende
-    terminated: Torso-Höhe über Boden ausserhalb [min_height, max_height]  (= umgefallen)
+    terminated: Torso-Höhe über Boden ausserhalb [min_height, max_height] oder Torso mehr als
+                60° geneigt (= umgefallen)
     truncated : nach max_episode_steps (Standard 1000 Schritte = 20 s)
 """
 
@@ -53,11 +65,24 @@ class RoboWalkerEnv(gym.Env):
         xml_path: str = DEFAULT_XML,
         scene: str = "flat",
         frame_skip: int = 4,              # 4 x 5 ms = 20 ms pro Aktion (50 Hz)
-        w_forward: float = 2.0,           # Laufen/Rennen soll sich klar mehr lohnen als Stehen
-        w_healthy: float = 2.0,           # früher 5.0 -> Stehenbleiben war fast so gut wie Laufen
-        w_upright: float = 0.5,
-        w_ctrl: float = 0.05,             # weniger Strafe für Kraft, damit schnelles Laufen möglich ist
+        # --- Reward v2 (2026-11-14): ruhiges, menschenähnliches Gehen statt Rennen ---
+        w_forward: float = 2.0,           # Bonus pro m/s, aber nur bis v_target
+        v_target: float = 1.3,            # Zieltempo Gehen (Mensch ~1,3-1,5 m/s); v1: unbegrenzt
+        w_overspeed: float = 1.0,         # Abzug pro m/s über v_target
+        w_healthy: float = 2.0,
+        w_upright: float = 1.0,           # v1: 0.5 * up_z (zu schwach, er lehnte sich stark zurück)
+        upright_sigma: float = 0.3,       # rad; Breite der Aufrecht-Glocke
+        w_heading: float = 0.5,           # Torso soll nach vorne schauen (v1: nichts)
+        w_angvel: float = 0.01,           # Torso-Drehgeschwindigkeit (v1: nichts)
+        w_ctrl: float = 0.1,              # v1: 0.05
+        w_smooth: float = 0.05,           # Aktionsänderung (v1: nichts)
+        w_arm: float = 0.3,               # Arme nahe Ruhehaltung (v1: nichts)
+        w_air: float = 10.0,              # Luftzeit beim Fussaufsetzen (v1: nichts)
+        air_target: float = 0.3,          # s; kürzere Schritte = Schlurfen -> Abzug
+        w_flight: float = 0.5,            # beide Füsse in der Luft (v1: nichts)
+        w_slip: float = 0.2,              # Fuss rutscht bei Bodenkontakt (v1: nichts)
         w_lateral: float = 0.2,
+        min_up_z: float = 0.5,            # Torso > 60° geneigt = umgefallen (v1: nur Höhe)
         min_height: float = 0.75,         # Torso steht normal auf 1.15 m
         max_height: float = 2.0,
         reset_noise: float = 0.01,
@@ -71,8 +96,12 @@ class RoboWalkerEnv(gym.Env):
         self.frame_skip = frame_skip
         self.dt = self.model.opt.timestep * frame_skip
 
-        self.w_forward, self.w_healthy, self.w_upright = w_forward, w_healthy, w_upright
-        self.w_ctrl, self.w_lateral = w_ctrl, w_lateral
+        self.w_forward, self.v_target, self.w_overspeed = w_forward, v_target, w_overspeed
+        self.w_healthy, self.w_upright, self.upright_sigma = w_healthy, w_upright, upright_sigma
+        self.w_heading, self.w_angvel = w_heading, w_angvel
+        self.w_ctrl, self.w_smooth, self.w_arm = w_ctrl, w_smooth, w_arm
+        self.w_air, self.air_target, self.w_flight, self.w_slip = w_air, air_target, w_flight, w_slip
+        self.w_lateral, self.min_up_z = w_lateral, min_up_z
         self.min_height, self.max_height = min_height, max_height
         self.reset_noise = reset_noise
 
@@ -80,6 +109,19 @@ class RoboWalkerEnv(gym.Env):
         self._terrain_mask = np.zeros(6, dtype=np.uint8)
         self._terrain_mask[TERRAIN_GROUP] = 1
         self._ray_hit = np.zeros(1, dtype=np.int32)
+        # Füsse: Bodenkontakt, Luftzeit, Rutschen
+        self.foot_geoms = [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, f"foot_{s}") for s in "lr"]
+        self.foot_bodies = [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, f"foot_{s}") for s in "lr"]
+        self._terrain_geom = self.model.geom_group == TERRAIN_GROUP
+        # Arme: (qpos-Index, Ruhewinkel rad, Gewicht). Schulter seitlich (x) stark, Vor-/Rückschwung (y)
+        # schwächer – Armschwingen soll möglich bleiben –, Ellbogen leicht gebeugt.
+        arm = [("shoulder_l_x", 0.0, 1.0), ("shoulder_r_x", 0.0, 1.0),
+               ("shoulder_l_y", 0.0, 0.5), ("shoulder_r_y", 0.0, 0.5),
+               ("elbow_l", -0.4, 0.3), ("elbow_r", -0.4, 0.3)]
+        self._arm_idx = np.array([self.model.jnt_qposadr[mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, n)]
+                                  for n, _, _ in arm])
+        self._arm_rest = np.array([r for _, r, _ in arm])
+        self._arm_w = np.array([w for _, _, w in arm])
         self.init_qpos = self.model.qpos0.copy()
         self.init_qvel = np.zeros(self.model.nv)
 
@@ -105,6 +147,16 @@ class RoboWalkerEnv(gym.Env):
         qpos[0] = self._torso_height()
         return np.concatenate([qpos, np.clip(self.data.qvel, -50, 50)])
 
+    def _foot_contacts(self):
+        """[links, rechts]: berührt der Fuss gerade das Gelände?"""
+        c = np.zeros(2, dtype=bool)
+        for i in range(self.data.ncon):
+            g1, g2 = self.data.contact[i].geom1, self.data.contact[i].geom2
+            for k, fg in enumerate(self.foot_geoms):
+                if (g1 == fg and self._terrain_geom[g2]) or (g2 == fg and self._terrain_geom[g1]):
+                    c[k] = True
+        return c
+
     def _com_xy(self):
         return self.data.subtree_com[self.torso_id][:2].copy()
 
@@ -119,6 +171,9 @@ class RoboWalkerEnv(gym.Env):
         self.data.qpos[:] = qpos
         self.data.qvel[:] = qvel
         mujoco.mj_forward(self.model, self.data)
+        self._prev_action = np.zeros(self.model.nu)
+        self._air_time = np.zeros(2)
+        self._feet_xy = self.data.xpos[self.foot_bodies, :2].copy()
         return self._obs(), {}
 
     def step(self, action):
@@ -130,25 +185,66 @@ class RoboWalkerEnv(gym.Env):
 
         vel = (com_after - com_before) / self.dt
         height = self._torso_height()
-        up_z = self.data.xmat[self.torso_id][8]      # z-Komponente der Torso-z-Achse (1 = aufrecht)
-        healthy = self.min_height < height < self.max_height
+        R = self.data.xmat[self.torso_id]
+        up_z = R[8]                                  # z-Komponente der Torso-z-Achse (1 = aufrecht)
+        tilt = np.arccos(np.clip(up_z, -1.0, 1.0))   # Neigung gegen die Senkrechte (rad)
+        yaw = np.arctan2(R[3], R[0])                 # Blickrichtung des Torsos (0 = +x)
+        healthy = self.min_height < height < self.max_height and up_z > self.min_up_z
 
-        r_forward = self.w_forward * vel[0]
+        # Füsse
+        contact = self._foot_contacts()
+        feet_xy = self.data.xpos[self.foot_bodies, :2].copy()
+        foot_speed2 = np.sum(np.square((feet_xy - self._feet_xy) / self.dt), axis=1)
+        self._feet_xy = feet_xy
+        self._air_time += self.dt
+        landing = contact & (self._air_time > self.dt * 1.5)   # Fuss setzt nach Luftphase auf
+        r_air = self.w_air * float(np.sum(np.clip(self._air_time - self.air_target, -0.1, 0.3) * landing))
+        self._air_time[contact] = 0.0
+
+        arm_dev = self.data.qpos[self._arm_idx] - self._arm_rest
+
+        r_forward = self.w_forward * min(vel[0], self.v_target)
+        c_overspeed = self.w_overspeed * max(0.0, vel[0] - self.v_target)
         r_healthy = self.w_healthy if healthy else 0.0
-        r_upright = self.w_upright * up_z
+        r_upright = self.w_upright * float(np.exp(-(tilt / self.upright_sigma) ** 2))
+        c_heading = self.w_heading * abs(yaw)
+        c_angvel = self.w_angvel * float(np.sum(np.square(self.data.qvel[3:6])))
         c_ctrl = self.w_ctrl * float(np.sum(np.square(action)))
+        c_smooth = self.w_smooth * float(np.sum(np.square(action - self._prev_action)))
+        c_arm = self.w_arm * float(np.sum(self._arm_w * np.square(arm_dev)))
+        c_flight = self.w_flight * float(not contact.any())
+        c_slip = self.w_slip * float(np.sum(foot_speed2 * contact))
         c_lateral = self.w_lateral * abs(vel[1])
-        reward = r_forward + r_healthy + r_upright - c_ctrl - c_lateral
+        self._prev_action = action.copy()
+
+        shaping = (r_forward + r_upright + r_air
+                   - c_overspeed - c_heading - c_angvel - c_ctrl - c_smooth - c_arm - c_flight - c_slip - c_lateral)
+        # Formungs-Terme nach unten bei 0 begrenzen, Steh-Bonus erst danach addieren: So ist jeder Schritt
+        # am Leben mindestens w_healthy wert und Umfallen lohnt sich nie – auch nicht am Anfang, wenn die
+        # vielen Strafen bei zufälligen Bewegungen grösser sind als die Boni (wie "only_positive_rewards"
+        # in legged_gym). Sobald er gut läuft, ist shaping > 0 und alle Strafen wirken voll.
+        reward = r_healthy + max(shaping, 0.0)
 
         info = {
             "x_position": self.data.qpos[0],
             "x_velocity": vel[0],
             "height": height,
             "z_position": self.data.qpos[2],
+            "tilt_deg": float(np.degrees(tilt)),
+            "foot_contact": contact.copy(),
+            "shaping_raw": shaping,
             "r_forward": r_forward,
             "r_healthy": r_healthy,
             "r_upright": r_upright,
+            "r_air": r_air,
+            "c_overspeed": c_overspeed,
+            "c_heading": c_heading,
+            "c_angvel": c_angvel,
             "c_ctrl": c_ctrl,
+            "c_smooth": c_smooth,
+            "c_arm": c_arm,
+            "c_flight": c_flight,
+            "c_slip": c_slip,
             "c_lateral": c_lateral,
         }
         return self._obs(), reward, not healthy, False, info

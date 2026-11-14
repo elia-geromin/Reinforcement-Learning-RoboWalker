@@ -33,6 +33,7 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `robowalker.blend` | vorbereitete Blender-Szene |
 | `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
 | `runs/` | lokale Trainingsausgaben; wird nicht versioniert |
+| `archiv/` | archivierte Videos und Modelle früherer Reward-Versionen, jeweils mit `GEWICHTE.md` |
 
 ## Installation
 
@@ -253,22 +254,71 @@ Die Aktion besteht aus 20 Motorwerten im Bereich `[-1, 1]`. In dieser Reihenfolg
 werden Abdomen, Hüfte, Knie, Knöchel, Schultern und Ellbogen angesteuert.
 Die Motorwerte werden über `gear` in Drehmomente umgerechnet.
 
-Der Reward ist derzeit:
+### Reward v2 (seit 14.11.2026)
 
-`r = 2.0 * v_x + 2.0 * (nicht umgefallen) + 0.5 * aufrecht - 0.05 * Summe(a^2) - 0.2 * abs(v_y)`
+Ziel ist ruhiges, **menschenähnliches Gehen** mit etwa 1,3 m/s, nicht möglichst schnelles Rennen.
 
-Pro Schritt bringt Stehen etwa 2.5, Gehen mit 1 m/s etwa 4.5 und Rennen mit
-3 m/s etwa 8.5. Laufen lohnt sich also deutlich mehr als Stehenbleiben.
-Früher war der Bonus fürs Stehen mit 5 so hoch, dass Stehenbleiben fast so
-attraktiv war wie Laufen. Der Bonus ist aber hoch genug, dass sich ein Sturz
-nach vorne nicht lohnt, weil danach alle weiteren Boni wegfallen. Läufe mit
-den alten Gewichten (vor dieser Änderung) haben andere Reward-Werte und sind
-nur über Distanz und Geschwindigkeit vergleichbar.
+| Term | Gewicht | Wirkung |
+|---|---|---|
+| `+ w_forward * min(v_x, 1.3)` | 2.0 | Vorwärts lohnt sich nur bis zum Zieltempo 1,3 m/s |
+| `- w_overspeed * max(0, v_x - 1.3)` | 1.0 | Schneller als 1,3 m/s kostet wieder |
+| `+ w_healthy` | 2.0 | Bonus pro Schritt fürs Nicht-Umfallen |
+| `+ w_upright * exp(-(Neigung / 0.3 rad)^2)` | 1.0 | Torso aufrecht; 5° Neigung ≈ 0,97, 15° ≈ 0,47 |
+| `- w_heading * \|Gier-Winkel Torso\|` | 0.5 | Oberkörper schaut nach vorne, ist nicht verdreht |
+| `- w_angvel * \|ω_Torso\|²` | 0.01 | Oberkörper wackelt und schaukelt nicht |
+| `- w_ctrl * Σ a²` | 0.1 | Energieaufwand |
+| `- w_smooth * Σ (a - a_vorher)²` | 0.05 | keine ruckartigen Motorwechsel |
+| `- w_arm * Σ Gewicht · (q_Arm - q_Ruhe)²` | 0.3 | Arme locker hängend, leicht gebeugt; Vor-/Rückschwung wird nur halb so stark bestraft wie seitliches Abspreizen |
+| `+ w_air * clip(Luftzeit - 0.3 s, -0.1, 0.3)` | 10 | pro Fussaufsetzen: richtige Schritte (Fuss ≥ 0,3 s in der Luft) statt Schlurfen |
+| `- w_flight * (beide Füsse in der Luft)` | 0.5 | Gehen statt Hüpfen oder Rennen |
+| `- w_slip * Σ v_Fuss² bei Bodenkontakt` | 0.2 | Füsse rutschen nicht über den Boden |
+| `- w_lateral * \|v_y\|` | 0.2 | kein seitliches Abdriften |
 
-Eine Episode endet, wenn der Torso unter 0,75 m über dem Boden fällt, oder spätestens nach
-1.000 Schritten beziehungsweise 20 Sekunden. Zunächst ist zu erwarten, dass
-der Roboter das Nicht-Umfallen lernt; stabiles Vorwärtsgehen braucht deutlich
-länger. Hüpfen oder Schlurfen sind mögliche Folgen des aktuellen Reward-Shapings.
+Zusammengesetzt wird so: `r = w_healthy + max(0, Summe aller anderen Terme)`.
+Bei zufälligen Bewegungen am Anfang wären die vielen Strafen grösser als die Boni.
+Dann würde sich schnelles Umfallen lohnen. Mit der Begrenzung ist jeder Schritt am Leben
+mindestens 2 wert (wie `only_positive_rewards` in legged_gym). Sobald er gut läuft,
+ist die Summe positiv und alle Strafen wirken voll.
+
+Pro Schritt bringt (vor Strafen) Stehen etwa 3, Gehen mit 1,3 m/s etwa 5,6 und
+Rennen mit 3 m/s nur noch etwa 3,9.
+
+Eine Episode endet, wenn der Torso unter 0,75 m über den Boden fällt, **mehr als 60°
+geneigt ist** (neu in v2) oder spätestens nach 1.000 Schritten bzw. 20 Sekunden.
+
+Beobachtung (51 Werte) und Aktionen (20 Werte) sind gegenüber v1 **unverändert**. Alte
+Modelle lassen sich darum weiter laden, mit `evaluate.py` abspielen oder per
+`--init-from` als Startpunkt verwenden. Ihre Reward-Werte sind aber nicht mit v2
+vergleichbar, nur Distanz und Geschwindigkeit.
+
+### Warum die Gewichte angepasst wurden
+
+Mit Reward v1 lief der Lauf `sac_v1` rund 9,3 Mio. Schritte. Videos, Modelle und eine
+genaue Beschreibung liegen in `archiv/2026-11-14_reward_v1_sac_v1/` (`GEWICHTE.md`).
+Der Roboter kam zwar vorwärts, aber überhaupt nicht menschenähnlich:
+
+| Beobachtung mit v1 | Ursache in v1 | Änderung in v2 |
+|---|---|---|
+| rennt rund 3 m/s, instabil (nur ca. 40 % der Episoden ohne Sturz) | `2.0 * v_x` ohne Obergrenze: je schneller, desto besser | Zieltempo 1,3 m/s, darüber Abzug |
+| lehnt sich stark nach hinten | `0.5 * up_z` ist bei 15° Neigung noch 0,48, also fast keine Strafe | Glockenkurve über den Neigungswinkel, Gewicht 1,0; Abbruch ab 60° |
+| Oberkörper zur Seite gedreht | keine Strafe | `w_heading`, `w_angvel` |
+| rechter Arm steif nach vorne, linker am Körper | Arme waren dem Reward egal | `w_arm` zieht zur Ruhehaltung |
+| kurze, schnelle Trippel- und Rutschschritte mit gestreckten Knien | nichts belohnt richtige Schritte | Luftzeit-Bonus, Rutsch- und Flugphasen-Strafe |
+| hektische Bewegungen | kleine Energie-Strafe (0,05), keine Glättung | `w_ctrl` 0,1, neu `w_smooth` |
+
+Weil sich der Reward grundlegend ändert, startet das Training **von vorne** (`runs/sac_v2`).
+Der alte Replay-Buffer und der Critic schätzen die Belohnung noch nach v1 und würden
+das Lernen in die falsche Richtung ziehen.
+
+Zusätzlich wurde der sichtbare Boden in `humanoid.xml` von 20 × 20 m auf 200 × 200 m
+vergrössert. In den alten Videos lief der Roboter nach 20 m „ins Schwarze“.
+
+### Reward v1 (bis 13.11.2026)
+
+`r = 2.0 * v_x + 2.0 * (nicht umgefallen) + 0.5 * up_z - 0.05 * Σ a² - 0.2 * |v_y|`
+
+Noch früher galt `w_forward=1.25`, `w_healthy=5.0`, `w_upright=1.0`, `w_ctrl=0.1`.
+Damit war Stehenbleiben fast so attraktiv wie Laufen.
 
 ### Aktoren (Reihenfolge der Aktion)
 
@@ -286,6 +336,7 @@ länger. Hüpfen oder Schlurfen sind mögliche Folgen des aktuellen Reward-Shapi
 - [x] Fortschritts-Videos alle 200'000 Schritte
 - [x] Szenen (rough, slope, stairs, ice) und Feintuning mit `--init-from`
 - [ ] Langes Training auf dem Mac
-- [ ] Reward-Experimente und Vergleich der Lernkurven
+- [x] Reward v2: menschenähnliches Gehen statt Rennen (v1-Lauf archiviert)
+- [ ] Lauf `sac_v2` auswerten und mit v1 vergleichen
 - [ ] Feintuning auf anderen Szenen
 - [ ] Video und Ergebnisse für die Präsentation

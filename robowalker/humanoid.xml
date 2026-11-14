@@ -24,7 +24,7 @@
 
   <asset>
     <texture name="grid" type="2d" builtin="checker" rgb1="0.22 0.24 0.27" rgb2="0.28 0.30 0.33" width="512" height="512"/>
-    <material name="floor" texture="grid" texrepeat="8 8" reflectance="0.1"/>
+    <material name="floor" texture="grid" texrepeat="80 80" reflectance="0.1"/>
     <material name="shell" rgba="0.82 0.84 0.87 1"/>
     <material name="frame" rgba="0.18 0.19 0.22 1"/>
     <material name="joint" rgba="0.95 0.55 0.10 1"/>
@@ -33,7 +33,7 @@
 
   <worldbody>
     <light pos="0 0 4" dir="0 0 -1" directional="true"/>
-    <geom name="floor" type="plane" size="20 20 0.1" material="floor"/>
+    <geom name="floor" type="plane" size="200 200 0.1" material="floor"/>
 
     <body name="torso" pos="0 0 1.15">
       <freejoint name="root"/>

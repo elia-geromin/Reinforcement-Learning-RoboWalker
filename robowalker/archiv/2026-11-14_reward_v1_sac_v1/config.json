@@ -1,0 +1,14 @@
+{
+  "algo": "sac",
+  "steps": 1000000000,
+  "n_envs": 1,
+  "name": null,
+  "seed": 0,
+  "device": "cpu",
+  "eval_every": 25000,
+  "resume": "runs/sac_v1",
+  "scene": "flat",
+  "init_from": null,
+  "video_every": 200000,
+  "no_video": false
+}
