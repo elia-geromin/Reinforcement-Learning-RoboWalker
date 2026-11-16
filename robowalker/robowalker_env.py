@@ -27,6 +27,11 @@ Belohnung pro Schritt (Reward v2.1, Standardgewichte in Klammern)
     - w_flight * (beide Füsse in der Luft)    (0.5)   Gehen statt Hüpfen/Rennen
     - w_slip * sum(v_Fuss_xy^2 bei Bodenkontakt) (0.2) Füsse rutschen nicht über den Boden
     - w_lateral * |v_y|                       (0.2)   seitliches Abdriften
+    + w_knee * min(v_x/v_target, 1)           (0, optional, seit 17.11.2026)
+             * Summe über Schwungbeine min(Kniewinkel / knee_target, 1)   (knee_target 1.0 rad ~ 57°)
+                                                      Knie im Schwung beugen statt Stelzengang;
+                                                      zählt nur bei Vorwärtstempo -> kein Belohnen fürs
+                                                      Stehen mit angezogenem Bein
 
     r = Summe aller Terme (Reward v2.1; v2.0 kappte die Formungs-Terme bei 0 -> er lernte nur Stehen)
 
@@ -82,6 +87,8 @@ class RoboWalkerEnv(gym.Env):
         w_flight: float = 0.5,            # beide Füsse in der Luft (v1: nichts)
         w_slip: float = 0.2,              # Fuss rutscht bei Bodenkontakt (v1: nichts)
         w_lateral: float = 0.2,
+        w_knee: float = 0.0,              # Kniebeugung im Schwungbein (Standard aus -> alte Läufe unverändert)
+        knee_target: float = 1.0,         # rad (~57°); Mensch beim Gehen ca. 60° im Schwung
         min_up_z: float = 0.5,            # Torso > 60° geneigt = umgefallen (v1: nur Höhe)
         min_height: float = 0.75,         # Torso steht normal auf 1.15 m
         max_height: float = 2.0,
@@ -102,6 +109,7 @@ class RoboWalkerEnv(gym.Env):
         self.w_ctrl, self.w_smooth, self.w_arm = w_ctrl, w_smooth, w_arm
         self.w_air, self.air_target, self.w_flight, self.w_slip = w_air, air_target, w_flight, w_slip
         self.w_lateral, self.min_up_z = w_lateral, min_up_z
+        self.w_knee, self.knee_target = w_knee, knee_target
         self.min_height, self.max_height = min_height, max_height
         self.reset_noise = reset_noise
 
@@ -111,6 +119,8 @@ class RoboWalkerEnv(gym.Env):
         self._ray_hit = np.zeros(1, dtype=np.int32)
         # Füsse: Bodenkontakt, Luftzeit, Rutschen
         self.foot_geoms = [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, f"foot_{s}") for s in "lr"]
+        self._knee_idx = np.array([self.model.jnt_qposadr[mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, f"knee_{s}")]
+                                   for s in "lr"])  # gleiche Reihenfolge wie die Füsse: [links, rechts]
         self.foot_bodies = [mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, f"foot_{s}") for s in "lr"]
         self._terrain_geom = self.model.geom_group == TERRAIN_GROUP
         # Arme: (qpos-Index, Ruhewinkel rad, Gewicht). Schulter seitlich (x) stark, Vor-/Rückschwung (y)
@@ -215,9 +225,13 @@ class RoboWalkerEnv(gym.Env):
         c_flight = self.w_flight * float(not contact.any())
         c_slip = self.w_slip * float(np.sum(foot_speed2 * contact))
         c_lateral = self.w_lateral * abs(vel[1])
+        knee = self.data.qpos[self._knee_idx]                      # rad, 0 = gestreckt, + = gebeugt
+        knee_bend = np.clip(knee / self.knee_target, 0.0, 1.0)
+        progress = float(np.clip(vel[0] / self.v_target, 0.0, 1.0))
+        r_knee = self.w_knee * progress * float(np.sum(knee_bend * ~contact))
         self._prev_action = action.copy()
 
-        shaping = (r_forward + r_upright + r_air
+        shaping = (r_forward + r_upright + r_air + r_knee
                    - c_overspeed - c_heading - c_angvel - c_ctrl - c_smooth - c_arm - c_flight - c_slip - c_lateral)
         # Keine Begrenzung mehr (v2.0 hatte max(shaping, 0)): Die Summe war bei fast jedem Verhalten < 0,
         # wurde auf 0 gekappt, und damit war jeder Schritt genau w_healthy wert – egal ob er stand oder
@@ -237,6 +251,8 @@ class RoboWalkerEnv(gym.Env):
             "r_healthy": r_healthy,
             "r_upright": r_upright,
             "r_air": r_air,
+            "r_knee": r_knee,
+            "knee_deg": np.degrees(knee).copy(),
             "c_overspeed": c_overspeed,
             "c_heading": c_heading,
             "c_angvel": c_angvel,
@@ -270,7 +286,7 @@ import json as _json
 # Alle Gewichte/Schwellen, die sich pro Lauf mit  train.py --reward k=v,k=v  ändern lassen
 REWARD_DEFAULTS = {
     k: p.default for k, p in _inspect.signature(RoboWalkerEnv.__init__).parameters.items()
-    if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "min_up_z", "min_height", "max_height")
+    if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "knee_target", "min_up_z", "min_height", "max_height")
 }
 
 

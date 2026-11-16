@@ -308,6 +308,7 @@ Ziel ist ruhiges, **menschenähnliches Gehen** mit etwa 1,3 m/s, nicht möglichs
 | `- w_flight * (beide Füsse in der Luft)` | 0.5 | Gehen statt Hüpfen oder Rennen |
 | `- w_slip * Σ v_Fuss² bei Bodenkontakt` | 0.2 | Füsse rutschen nicht über den Boden |
 | `- w_lateral * \|v_y\|` | 0.2 | kein seitliches Abdriften |
+| `+ w_knee * min(v_x/1.3, 1) * Σ_Schwungbein min(Knie / 57°, 1)` | 0 (optional, seit 17.11.) | Knie im Schwungbein beugen statt Stelzengang. Zählt nur bei Vorwärtstempo, damit Stehen mit angezogenem Bein nichts bringt. Standard 0, damit alte Läufe unverändert bleiben; einschalten mit `--reward w_knee=1` |
 
 Der Reward ist die einfache Summe aller Terme. Gemessen pro Schritt: zufälliges Zappeln
 etwa 1,0, Stehenbleiben etwa 1,0, das schnelle Rennen aus v1 nur etwa 1,2 (Tempo- und

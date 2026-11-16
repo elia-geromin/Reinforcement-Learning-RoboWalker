@@ -48,6 +48,7 @@ Was wir aus den bisherigen Läufen gelernt haben (neueste zuerst):
 
 | # | Learning | Belegt durch |
 |---|---|---|
+| 7 | **Schnell und stabil heisst nicht natürlich.** Alle guten Läufe gehen mit durchgestreckten Knien (Bewegungsumfang 1–12° statt ca. 60° beim Menschen) und trippeln mit 5–9 Schritten/s à 14–23 cm. Gestreckte Beine sind für sie günstig: Das Gewicht hängt am Gelenkanschlag des Knies, ohne Motorkraft (`w_ctrl`), und der Torso bleibt hoch und ruhig (`w_upright`). Kein Term belohnt Kniebeugung, und die Strafe für zu kurze Schritte (`w_air`, untere Grenze −0,1) ist mit ca. −0,1 pro Schritt zu schwach. Neu: optionaler Knie-Term `w_knee`. | Gangmessung 17.11. |
 | 6 | **Läufe können wieder schlechter werden.** `sac_v3` war bei 4–9 Mio. Schritten am besten (1,29 m/s) und stand bei 12,4 Mio. meist nur noch. Darum immer `best_model` sichern und einen Lauf stoppen, wenn die Distanz über mehrere Millionen Schritte sinkt. Mit `w_upright=2` blieb das Gehen in allen Läufen dauerhaft. | `sac_v3` |
 | 5 | **Zu viel Luftzeit-Belohnung führt zu Reward Hacking.** Mit `w_air=15` steht er lieber im Ausfallschritt (ein Fuss lange in der Luft) als echte Schritte zu riskieren und ist nach 16 Mio. Schritten der langsamste Lauf. Zusammen mit Learning 4: `w_air=10` liegt in einem guten Bereich, beide Richtungen schaden. | `sac_v3c` |
 | 4 | **Formung nicht abschwächen.** Die Luftzeit-Belohnung macht Schritte erst lohnend. Halbiert man sie (mit Arm- und Rutsch-Strafe), bleibt er stehen: stabil stehen und den Steh-Bonus kassieren ist ein bequemes lokales Optimum. | `sac_v3a` |
@@ -192,6 +193,58 @@ Entscheid:
 - Ergebnis Runde 2: Den Steh-Bonus senken (`sac_v3d`) bringt Tempo, ohne die Haltung zu verlieren. Mehr Vorwärts-Belohnung (`sac_v3e`) bringt dagegen nichts zusätzlich.
 
 Hinweis: Ein einzelnes Fortschritts-Video ist kein gutes Mass. Die Policies sind bimodal, je nach Stand gehen sie 12 m in 10 s oder bleiben stehen. Massgebend sind die Messung oben und die Training-Episoden.
+
+## Gangmessung 17.11.2026: Warum `sac_v3b` und `sac_v3d` so gut abschneiden
+
+Gemessen mit `best_model`, 3 Episoden à 20 s, deterministisch. Reward-Anteile Ø pro Schritt.
+
+| | `sac_v3b` | `sac_v3d` | `sac_v3e` | `sac_v3` (Archiv) | Mensch, Gehen 1,3 m/s |
+|---|---|---|---|---|---|
+| Tempo | 1,25 m/s | 1,33 m/s | 1,36 m/s | 1,28 m/s | 1,3 m/s |
+| Schritte pro s | 5,5 | 8,1 | 9,4 | 6,6 | ca. 1,9 |
+| Schrittlänge | 0,23 m | 0,16 m | 0,14 m | 0,19 m | ca. 0,7 m |
+| Knie-Bewegungsumfang (l / r) | 1° / 1° | 1° / 9° | 6° / 12° | 1° / 1° | ca. 60° |
+| Flugphase (beide Füsse in der Luft) | 13 % | 24 % | 22 % | 28 % | 0 % |
+| `r_forward` | +3,70 | +3,78 | +6,28 | +3,74 | |
+| `r_upright` | +1,86 | +1,93 | +1,89 | +0,91 | |
+| `r_healthy` | +2,50 | +1,50 | +2,50 | +2,50 | |
+| `r_air` (Schrittlänge) | −0,06 | −0,13 | −0,15 | −0,09 | |
+| `c_ctrl` (Energie) | −0,42 | −0,48 | −0,44 | −0,39 | |
+
+Im Bild (Seitenansicht): Beide Beine bleiben gestreckt wie Stelzen, die Füsse stehen
+schräg auf der Kante, der Vortrieb kommt aus Fussgelenk und Hüfte.
+
+**Warum sie trotzdem so gut abschneiden:**
+- **`w_upright=2` (b und d):** Der Aufrecht-Term bringt bei beiden fast das Maximum (1,9 von 2). Ein ruhiger, senkrechter Torso ist die beste Grundlage für Gleichgewicht. Darum lernten b und d früher stabil zu gehen und bauten später nicht ab wie `sac_v3` (dort nur 0,9 von 1).
+- **Gestreckte Knie sind „billig“:** Das Gewicht ruht auf dem Gelenkanschlag, das kostet keine Motorkraft. Kurze, schnelle Schritte halten den Schwerpunkt immer über den Füssen, also kaum Sturzrisiko.
+- **`w_healthy=1.5` (d):** Stehen bringt weniger, darum lohnt sich Tempo relativ mehr. d ist schneller als b, aber trippelt noch kürzer (8 statt 5,5 Schritte/s) und fällt im Training öfter.
+- **Die Messgrösse belohnt genau das:** Tempo, Sturzfreiheit und Neigung werden gemessen, die Natürlichkeit des Gangs nicht.
+
+## Runde 3: Hybrid aus `sac_v3b` und `sac_v3d`, mit und ohne Knie-Belohnung (ab 17.11.2026)
+
+`sac_v3d` ist `sac_v3b` mit tieferem Steh-Bonus (2,5 → 1,5). b ist stabiler, d schneller.
+Der Hybrid nimmt den Steh-Bonus genau dazwischen. Die zweite Variante ergänzt den neuen
+Knie-Term (siehe `README.md`, Reward-Tabelle), um vom Stelzengang wegzukommen.
+
+| Lauf | Änderung gegenüber v2.1 | Frage | Erwartung |
+|---|---|---|---|
+| `sac_v3f` | `w_upright=2`, `w_healthy=2` | Bekommt der Hybrid die Stabilität von b und das Tempo von d? | zwischen b und d, eher stabil |
+| `sac_v3g` | `w_upright=2`, `w_healthy=2`, **`w_knee=1`** | Beugt er mit Knie-Belohnung die Knie im Schwung und macht längere, natürlichere Schritte? Vergleich mit `sac_v3f` (genau eine Änderung). | Knie-Umfang deutlich über 12°, weniger Schritte pro s; lernt evtl. etwas später |
+
+`w_knee=1`: Bei menschenähnlichem Gehen (ein Bein ca. 40 % der Zeit im Schwung, Knie ca. 60°)
+bringt der Term etwa +0,4 pro Schritt, also deutlich weniger als `r_forward` (ca. 3,9). Er
+zählt nur mit Vorwärtstempo (`min(v_x/1,3, 1)`), damit nicht Stehen mit angezogenem Bein
+belohnt wird (vgl. Reward Hacking bei `sac_v3c`).
+
+Startbefehle (je ein eigenes Terminal, im Ordner `robowalker/` mit aktivierter `.venv`):
+
+```bash
+caffeinate -i python train.py --name sac_v3f --steps 1000000000 --reward w_upright=2,w_healthy=2 --note "Runde 3: Hybrid v3b/v3d, Steh-Bonus 2.0"
+caffeinate -i python train.py --name sac_v3g --steps 1000000000 --reward w_upright=2,w_healthy=2,w_knee=1 --note "Runde 3: Hybrid + Knie-Belohnung im Schwung"
+```
+
+Auswertung: neben Tempo/Sturz/Neigung auch **Knie-Bewegungsumfang, Schritte pro s und
+Schrittlänge** messen (wie in der Gangmessung oben), bei ca. 4 und 8 Mio. Schritten.
 
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
