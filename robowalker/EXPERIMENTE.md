@@ -27,12 +27,12 @@ Rewards verschiedener Varianten sind **nicht vergleichbar**. Verglichen wird üb
 |---|---|---|---|---|---|---|
 | `sac_v1` | v1 | – (Basis v1) | 9,3 Mio. | archiviert | Rennt ca. 3 m/s, lehnt nach hinten, rechter Arm steif vorne, Trippelschritte, nur 40 % der Episoden ohne Sturz | [archiv/2026-11-14_reward_v1_sac_v1/GEWICHTE.md](archiv/2026-11-14_reward_v1_sac_v1/GEWICHTE.md) |
 | `sac_v2` | v2.0 | – (Basis v2.0) | 2,0 Mio. | archiviert, **Fehlversuch** | Steht nur in T-Pose (Median 0,01 m pro Episode). Grund: Kappung `max(0, …)` machte den Reward fast immer genau 2,00 | [archiv/2026-11-14_reward_v2.0_sac_v2/GEWICHTE.md](archiv/2026-11-14_reward_v2.0_sac_v2/GEWICHTE.md) |
-| `sac_v3` | v2.1 | – (Basis v2.1) | 2,4 Mio. | läuft, **hat aufgeholt** | Geht aufrecht und stabil: 100 % ohne Sturz, Ø 16,3 m in 20 s (ca. 0,81 m/s), Neigung 4° | [runs/sac_v3/GEWICHTE.md](runs/sac_v3/GEWICHTE.md) |
+| `sac_v3` | v2.1 | – (Basis v2.1) | 12,4 Mio. | archiviert, gestoppt 16.11. | Bester Stand bei 9 Mio.: 1,29 m/s, 90 % ohne Sturz. Danach **wieder schlechter**: steht am Schluss meist (final 0,01 m/s) | [archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md](archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md) |
 | `sac_v3a` | v2.1 | `w_arm=0.15`, `w_air=5`, `w_slip=0.1` | 2,5 Mio. | archiviert, gestoppt | Steht stabil (100 % ohne Sturz), trippelt nur mit ca. 0,16 m/s | [archiv/2026-11-14_reward_v2.1a_sac_v3a/GEWICHTE.md](archiv/2026-11-14_reward_v2.1a_sac_v3a/GEWICHTE.md) |
-| `sac_v3c` | v2.1 | `w_upright=2`, `w_air=15` | 0,95 Mio. | läuft | Noch in der Fall-Phase (Sturz nach Ø 3 s), gleich weit wie `sac_v3b` bei gleicher Schrittzahl | [runs/sac_v3c/GEWICHTE.md](runs/sac_v3c/GEWICHTE.md) |
-| `sac_v3d` | v2.1 | `w_upright=2`, `w_healthy=1.5` | 0,95 Mio. | läuft | Steht früh stabil (80 % ohne Sturz), Arme nach vorne, schiebt sich mit ca. 0,4 m/s vorwärts – ähnlich wie `sac_v3a` | [runs/sac_v3d/GEWICHTE.md](runs/sac_v3d/GEWICHTE.md) |
-| `sac_v3e` | v2.1 | `w_upright=2`, `w_forward=5` | 0,95 Mio. | läuft | Fall-Phase: hastige Schritte, Sturz nach Ø 2,4 s, Neigung 11° | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
-| `sac_v3b` | v2.1 | `w_upright=2` | 3,5 Mio. | läuft, **bisher bester** | Geht aufrecht, Arme schwingen mit; 90 % ohne Sturz, Ø 16,2 m in 20 s (ca. 0,89 m/s, schnellster), Neigung 5° | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
+| `sac_v3c` | v2.1 | `w_upright=2`, `w_air=15` | 16,1 Mio. | archiviert, gestoppt 16.11. | **Reward Hacking:** steht lange im Ausfallschritt, erst spät 0,75 m/s (90 % ohne Sturz), klar langsamster der Runde 2 | [archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md](archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md) |
+| `sac_v3d` | v2.1 | `w_upright=2`, `w_healthy=1.5` | 16,1 Mio. | läuft, **schnellster** | best_model (12,25 Mio.): 1,33 m/s, 100 % ohne Sturz, Ø 26,6 m in 20 s, Neigung 3°; im Training fällt er aber häufiger als `sac_v3b` | [runs/sac_v3d/GEWICHTE.md](runs/sac_v3d/GEWICHTE.md) |
+| `sac_v3e` | v2.1 | `w_upright=2`, `w_forward=5` | 16,2 Mio. | läuft | best_model (15,7 Mio.): 1,09 m/s, 100 % ohne Sturz, Ø 21,7 m, Neigung 4°; schwankt im Training stark | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
+| `sac_v3b` | v2.1 | `w_upright=2` | 18,6 Mio. | läuft, **am stabilsten** | best_model (11,6 Mio.): 1,25 m/s, 100 % ohne Sturz, Ø 25,0 m in 20 s, Neigung 4°; Training steigt stetig (zuletzt 71 % volle Episoden) | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
 
 ## Reward-Versionen
 
@@ -48,6 +48,8 @@ Was wir aus den bisherigen Läufen gelernt haben (neueste zuerst):
 
 | # | Learning | Belegt durch |
 |---|---|---|
+| 6 | **Läufe können wieder schlechter werden.** `sac_v3` war bei 4–9 Mio. Schritten am besten (1,29 m/s) und stand bei 12,4 Mio. meist nur noch. Darum immer `best_model` sichern und einen Lauf stoppen, wenn die Distanz über mehrere Millionen Schritte sinkt. Mit `w_upright=2` blieb das Gehen in allen Läufen dauerhaft. | `sac_v3` |
+| 5 | **Zu viel Luftzeit-Belohnung führt zu Reward Hacking.** Mit `w_air=15` steht er lieber im Ausfallschritt (ein Fuss lange in der Luft) als echte Schritte zu riskieren und ist nach 16 Mio. Schritten der langsamste Lauf. Zusammen mit Learning 4: `w_air=10` liegt in einem guten Bereich, beide Richtungen schaden. | `sac_v3c` |
 | 4 | **Formung nicht abschwächen.** Die Luftzeit-Belohnung macht Schritte erst lohnend. Halbiert man sie (mit Arm- und Rutsch-Strafe), bleibt er stehen: stabil stehen und den Steh-Bonus kassieren ist ein bequemes lokales Optimum. | `sac_v3a` |
 | 3 | **Aufrecht-Belohnung stärker gewichten hilft.** Doppelte Aufrecht-Belohnung (`w_upright=2`) führt zum einzigen stabilen, menschenähnlichen Gehen. Wer aufrecht steht, kann stabil Schritte machen. | `sac_v3b` vs. `sac_v3` |
 | 2 | **Shaping nie auf 0 kappen.** `r = Bonus + max(0, Formung)` ist fast immer konstant, dann gibt es kein Lernsignal. Strafen müssen klein genug sein, dass Vorwärtsgehen klar mehr bringt als Stehen. | `sac_v2` |
@@ -166,6 +168,31 @@ Sehr wahrscheinliche Ursache: drei offene `watch.py`-Fenster (MuJoCo-Viewer) zus
 fünf Trainings. Seit sie geschlossen sind, sind es wieder ca. 110'000 pro Lauf und Stunde.
 Darum: Viewer nur kurz zum Anschauen öffnen.
 
+## Vergleich 16.11.2026 (Runde 2 bei 16 Mio.; `sac_v3` und `sac_v3c` danach gestoppt)
+
+Gleiche Messung (10 Testläufe à max. 20 s, deterministisch, Seeds 0–9), dazu der Durchschnitt
+der Training-Episoden (mit Erkundungsrauschen) über die letzten 2 Mio. Schritte.
+
+| | `sac_v3` | `sac_v3b` | `sac_v3c` | `sac_v3d` | `sac_v3e` |
+|---|---|---|---|---|---|
+| Schritte gesamt | 12,4 Mio. | 18,6 Mio. | 16,1 Mio. | 16,1 Mio. | 16,2 Mio. |
+| best_model von | 8,95 Mio. | 11,6 Mio. | 16,1 Mio. | 12,25 Mio. | 15,7 Mio. |
+| Tempo | 1,29 m/s | 1,25 m/s | 0,75 m/s | **1,33 m/s** | 1,09 m/s |
+| Ohne Sturz | 90 % | **100 %** | 90 % | **100 %** | **100 %** |
+| Distanz Ø in 20 s | 23,3 m | 25,0 m | 13,6 m | **26,6 m** | 21,7 m |
+| Neigung | 6° | 4° | 4° | **3°** | 4° |
+| Training: Distanz Ø | 5,3 m ↓ | 12,6 m ↑ | 2,7 m | **13,7 m** ↑ | 10,5 m ↕ |
+| Training: volle 20 s | 55 % | **71 %** | 60 % | 53 % | 52 % |
+| aktueller Stand | final_model steht still (0,01 m/s) | geht | Ausfallschritt, steht | geht | geht oder steht |
+
+Entscheid:
+- **`sac_v3` gestoppt und archiviert.** Er war bei 4–9 Mio. Schritten am besten und baut seither ab (Learning 6). Das gute best_model ist gesichert.
+- **`sac_v3c` gestoppt und archiviert.** Nach 16 Mio. Schritten klar der langsamste, steht lange im Ausfallschritt (Learning 5).
+- **`sac_v3b`, `sac_v3d`, `sac_v3e` laufen weiter.** Alle drei erreichen mit dem best_model 100 % ohne Sturz. `sac_v3d` ist am schnellsten (Zieltempo 1,3 m/s erreicht), `sac_v3b` im Training am stabilsten und wird stetig besser.
+- Ergebnis Runde 2: Den Steh-Bonus senken (`sac_v3d`) bringt Tempo, ohne die Haltung zu verlieren. Mehr Vorwärts-Belohnung (`sac_v3e`) bringt dagegen nichts zusätzlich.
+
+Hinweis: Ein einzelnes Fortschritts-Video ist kein gutes Mass. Die Policies sind bimodal, je nach Stand gehen sie 12 m in 10 s oder bleiben stehen. Massgebend sind die Messung oben und die Training-Episoden.
+
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch
@@ -187,9 +214,9 @@ darum wird `w_flight` dort auf 0 gesetzt.
 |---|---|---|---|---|---|---|
 | 13.11.2026 12:28 | `sac_v1` | Reward v1 | flat | - | Basis Reward v1 (nachgetragen) | [archiv/2026-11-14_reward_v1_sac_v1/GEWICHTE.md](archiv/2026-11-14_reward_v1_sac_v1/GEWICHTE.md) |
 | 14.11.2026 07:59 | `sac_v2` | Reward v2.0 | flat | - | Basis Reward v2.0 (nachgetragen) | [archiv/2026-11-14_reward_v2.0_sac_v2/GEWICHTE.md](archiv/2026-11-14_reward_v2.0_sac_v2/GEWICHTE.md) |
-| 14.11.2026 10:22 | `sac_v3` | Standard v2.1 | flat | - | Basis Reward v2.1 (nachgetragen) | [runs/sac_v3/GEWICHTE.md](runs/sac_v3/GEWICHTE.md) |
+| 14.11.2026 10:22 | `sac_v3` | Standard v2.1 | flat | - | Basis Reward v2.1 (nachgetragen) | [archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md](archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md) |
 | 14.11.2026 10:30 | `sac_v3a` | w_arm=0.15, w_air=5, w_slip=0.1 | flat | - | v2.1, Formungs-Terme Arme/Luftzeit/Rutschen halbiert | [runs/sac_v3a/GEWICHTE.md](runs/sac_v3a/GEWICHTE.md) |
 | 14.11.2026 10:31 | `sac_v3b` | w_upright=2 | flat | - | v2.1, Aufrecht-Belohnung verdoppelt | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
-| 14.11.2026 16:18 | `sac_v3c` | w_upright=2, w_air=15 | flat | - | Runde 2: wie v3b, Luftzeit-Belohnung 15 statt 10 | [runs/sac_v3c/GEWICHTE.md](runs/sac_v3c/GEWICHTE.md) |
+| 14.11.2026 16:18 | `sac_v3c` | w_upright=2, w_air=15 | flat | - | Runde 2: wie v3b, Luftzeit-Belohnung 15 statt 10 | [archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md](archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md) |
 | 14.11.2026 16:18 | `sac_v3d` | w_healthy=1.5, w_upright=2 | flat | - | Runde 2: wie v3b, Steh-Bonus 1.5 statt 2.5 | [runs/sac_v3d/GEWICHTE.md](runs/sac_v3d/GEWICHTE.md) |
 | 14.11.2026 16:19 | `sac_v3e` | w_forward=5, w_upright=2 | flat | - | Runde 2: wie v3b, Vorwaerts-Belohnung 5 statt 3 | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |

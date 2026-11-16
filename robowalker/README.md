@@ -48,7 +48,7 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
 | `runs/` | lokale Trainingsausgaben; wird nicht versioniert |
 | `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (wird von `train.py` nachgeführt) |
-| `archiv/` | archivierte Videos und Modelle früherer Reward-Versionen (v1 `sac_v1`, v2.0 `sac_v2`), jeweils mit `GEWICHTE.md` |
+| `archiv/` | archivierte Videos und Modelle abgeschlossener Läufe (`sac_v1`, `sac_v2`, `sac_v3`, `sac_v3a`, `sac_v3c`), jeweils mit `GEWICHTE.md`; Übersicht in `EXPERIMENTE.md` |
 
 ## Installation
 
