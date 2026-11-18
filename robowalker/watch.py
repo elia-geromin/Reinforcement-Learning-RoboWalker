@@ -12,6 +12,7 @@ so sieht man ihn Schritt für Schritt besser laufen.
     mjpython watch.py --random                     # Zufallsbewegungen (vor dem Training)
     mjpython watch.py runs/sac_v1 --scene stairs   # flach trainiertes Modell auf der Treppe testen
     mjpython watch.py runs/sac_v1 --scene parcours --seconds 45   # Hindernis-Parcours (braucht mehr Zeit)
+    mjpython watch.py runs/sac_v1 --scene terrain --level 0.7     # Zufallsgelände, jeder Versuch neu
 """
 
 import argparse
@@ -66,13 +67,14 @@ def main():
     p.add_argument("--speed", type=float, default=1.0, help="1 = Echtzeit, 2 = doppelt so schnell")
     p.add_argument("--scene", choices=SCENES, default=None, help="Gelände (Standard: das des Trainingslaufs)")
     p.add_argument("--seconds", type=float, default=20.0, help="max. Dauer eines Versuchs (Training: 20 s)")
+    p.add_argument("--level", type=float, default=0.5, help="Szene terrain: Schwierigkeit 0..1 (jeder Versuch neues Gelände)")
     args = p.parse_args()
     if not args.random and not args.run:
         p.error("Bitte Lauf-Ordner angeben (z.B. runs/sac_v1) oder --random")
 
     scene = run_scene(args.run, args.scene)
     print(f"Szene: {scene}")
-    base = RoboWalkerEnv(scene=scene, **reward_from_run(args.run))
+    base = RoboWalkerEnv(scene=scene, **reward_from_run(args.run), **({"terrain_level": args.level} if scene == "terrain" else {}))
     env = gym.wrappers.TimeLimit(base, max_episode_steps=int(round(args.seconds / base.dt)))
     viewer = LiveViewer(base.model, base.data)
 
@@ -90,6 +92,7 @@ def main():
                 print(f"Neuer Stand geladen: {model.num_timesteps:,} Trainingsschritte".replace(",", "'"))
 
         obs, _ = env.reset(seed=attempt)
+        viewer.update_terrain(base)
         attempt += 1
         stand = "Zufall" if model is None else f"{model.num_timesteps:,}".replace(",", "'")
         while viewer.running:

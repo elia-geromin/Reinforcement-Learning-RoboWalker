@@ -9,6 +9,10 @@ Beobachtung (51 Werte)
                20 Gelenkwinkel                                              (25)
     qvel       Geschwindigkeiten: Torso linear+angular (6), 20 Gelenke       (26)
     -> x/y-Position wird weggelassen, damit die Policy ortsunabhängig ist.
+    optional (height_scan=1, seit 18.11.2026): + 24 Werte Höhenkarte
+    scan       Geländehöhe an 8 x 3 Punkten vor dem Roboter (x = -0,2 .. 1,2 m in Blickrichtung,
+               y = -0,2 / 0 / 0,2 m), relativ zum Boden unter dem Torso, in m, begrenzt auf ±1.
+               Auf ebenem Boden alles 0. Die "Augen" des Roboters für Stufen, Steine und Rampen.
 
 Aktion (20 Werte in [-1, 1])
     Ein Wert pro Motor; Drehmoment = Aktion * gear (siehe humanoid.xml).
@@ -39,8 +43,11 @@ Belohnung pro Schritt (Reward v2.1, Standardgewichte in Klammern)
     Umfallen beendet die Episode und kostet alle künftigen Boni.
     Begründung und Vergleich mit Reward v1: README.md, Abschnitt "Modell und Reward".
 
-Szenen (scenes.py): flat, rough, slope, stairs, ice – gleicher Roboter, anderes Gelände.
+Szenen (scenes.py): flat, rough, slope, stairs, ice, parcours, terrain – gleicher Roboter, anderes Gelände.
     Beobachtung und Aktionen sind überall gleich -> Gewichte übertragbar.
+    terrain: bei JEDER Episode neues Zufallsgelände (terrain.py). Schwierigkeit terrain_level:
+             None = Lehrplan (startet bei 0; kommt der Bot weiter als 60 % der Zieldistanz,
+             +0,05, schafft er weniger als 25 %, -0,05), oder fester Wert 0..1 (Tests, Videos, Eval).
 
 Episodenende
     terminated: Torso-Höhe über Boden ausserhalb [min_height, max_height] oder Torso mehr als
@@ -93,6 +100,8 @@ class RoboWalkerEnv(gym.Env):
         min_height: float = 0.75,         # Torso steht normal auf 1.15 m
         max_height: float = 2.0,
         reset_noise: float = 0.01,
+        height_scan: float = 0.0,         # 1 = Höhenkarte vor dem Roboter in der Beobachtung (seit 18.11.2026)
+        terrain_level: float | None = None,  # nur Szene terrain: None = Lehrplan, sonst feste Schwierigkeit 0..1
         render_mode: str | None = None,
         width: int = 640,
         height: int = 480,
@@ -112,6 +121,14 @@ class RoboWalkerEnv(gym.Env):
         self.w_knee, self.knee_target = w_knee, knee_target
         self.min_height, self.max_height = min_height, max_height
         self.reset_noise = reset_noise
+        self.height_scan = bool(height_scan)
+        self._scan_local = np.array([(x, y) for x in np.linspace(-0.2, 1.2, 8) for y in (-0.2, 0.0, 0.2)])
+        # Zufallsgelände (Szene terrain)
+        self._hfield_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_HFIELD, "terrain")
+        self.terrain_fixed = terrain_level is not None
+        self.terrain_level = float(terrain_level) if terrain_level is not None else 0.0
+        self._last_x, self._episodes = 0.0, 0
+        self._hfield_dirty = False
 
         self.torso_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "torso")
         self._terrain_mask = np.zeros(6, dtype=np.uint8)
@@ -137,7 +154,7 @@ class RoboWalkerEnv(gym.Env):
 
         nu = self.model.nu
         self.action_space = spaces.Box(-1.0, 1.0, shape=(nu,), dtype=np.float32)
-        obs_dim = (self.model.nq - 2) + self.model.nv
+        obs_dim = (self.model.nq - 2) + self.model.nv + (len(self._scan_local) if self.height_scan else 0)
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(obs_dim,), dtype=np.float64)
 
         self.render_mode = render_mode
@@ -152,10 +169,45 @@ class RoboWalkerEnv(gym.Env):
                              self._terrain_mask, 1, -1, self._ray_hit)
         return z if dist < 0 else dist
 
+    def _ground_z(self, xy):
+        """Geländehöhe an den Punkten xy [n, 2] per Strahl von oben; nichts getroffen -> -inf."""
+        top = self.data.qpos[2] + 1.5
+        down = np.array([0.0, 0.0, -1.0])
+        dist = np.array([mujoco.mj_ray(self.model, self.data, np.array([x, y, top]), down,
+                                       self._terrain_mask, 1, -1, self._ray_hit) for x, y in xy])
+        return np.where(dist >= 0, top - dist, -np.inf)
+
+    def _scan(self):
+        """Höhenkarte vor dem Roboter, relativ zum Boden unter dem Torso (m, ±1)."""
+        R = self.data.xmat[self.torso_id]
+        yaw = np.arctan2(R[3], R[0])
+        c, s = np.cos(yaw), np.sin(yaw)
+        local = self._scan_local
+        xy = self.data.qpos[:2] + np.column_stack([c * local[:, 0] - s * local[:, 1], s * local[:, 0] + c * local[:, 1]])
+        ground_here = self.data.qpos[2] - self._torso_height()
+        return np.clip(self._ground_z(xy) - ground_here, -1.0, 1.0)
+
     def _obs(self):
         qpos = self.data.qpos[2:].copy()
         qpos[0] = self._torso_height()
-        return np.concatenate([qpos, np.clip(self.data.qvel, -50, 50)])
+        parts = [qpos, np.clip(self.data.qvel, -50, 50)]
+        if self.height_scan:
+            parts.append(self._scan())
+        return np.concatenate(parts)
+
+    def _new_terrain(self):
+        """Szene terrain: Lehrplan nachführen und neues Zufallsgelände erzeugen."""
+        import terrain
+        if not self.terrain_fixed and self._episodes > 0:
+            goal = self.v_target * 20.0          # Distanz bei Zieltempo in 20 s
+            if self._last_x > 0.6 * goal:
+                self.terrain_level = min(1.0, self.terrain_level + 0.05)
+            elif self._last_x < 0.25 * goal:
+                self.terrain_level = max(0.0, self.terrain_level - 0.05)
+        h = terrain.generate(self.np_random, self.terrain_level)
+        adr = self.model.hfield_adr[self._hfield_id]
+        self.model.hfield_data[adr:adr + h.size] = terrain.to_hfield(h)
+        self._hfield_dirty = True
 
     def _foot_contacts(self):
         """[links, rechts]: berührt der Fuss gerade das Gelände?"""
@@ -173,6 +225,10 @@ class RoboWalkerEnv(gym.Env):
     # ------------------------------------------------------------------ API
     def reset(self, *, seed=None, options=None):
         super().reset(seed=seed)
+        if self._hfield_id >= 0:
+            self._new_terrain()
+        self._episodes += 1
+        self._last_x = 0.0
         mujoco.mj_resetData(self.model, self.data)
         n = self.reset_noise
         qpos = self.init_qpos + self.np_random.uniform(-n, n, self.model.nq)
@@ -239,6 +295,7 @@ class RoboWalkerEnv(gym.Env):
         # gewählt, dass auch zufälliges Zappeln pro Schritt noch > 0 bringt (Umfallen lohnt sich nicht).
         reward = r_healthy + shaping
 
+        self._last_x = float(self.data.qpos[0])
         info = {
             "x_position": self.data.qpos[0],
             "x_velocity": vel[0],
@@ -263,6 +320,8 @@ class RoboWalkerEnv(gym.Env):
             "c_slip": c_slip,
             "c_lateral": c_lateral,
         }
+        if self._hfield_id >= 0:
+            info["terrain_level"] = self.terrain_level
         return self._obs(), reward, not healthy, False, info
 
     def render(self):
@@ -270,6 +329,10 @@ class RoboWalkerEnv(gym.Env):
             return None
         if self._renderer is None:
             self._renderer = mujoco.Renderer(self.model, self._height, self._width)
+            self._hfield_dirty = False
+        if self._hfield_dirty:  # neues Gelände auf die Grafikkarte laden
+            mujoco.mjr_uploadHField(self.model, self._renderer._mjr_context, self._hfield_id)
+            self._hfield_dirty = False
         self._renderer.update_scene(self.data, camera="track")
         return self._renderer.render()
 
@@ -286,7 +349,8 @@ import json as _json
 # Alle Gewichte/Schwellen, die sich pro Lauf mit  train.py --reward k=v,k=v  ändern lassen
 REWARD_DEFAULTS = {
     k: p.default for k, p in _inspect.signature(RoboWalkerEnv.__init__).parameters.items()
-    if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "knee_target", "min_up_z", "min_height", "max_height")
+    if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "knee_target", "min_up_z", "min_height", "max_height",
+                                     "height_scan")
 }
 
 

@@ -10,6 +10,7 @@ atomar, hier wird nur gelesen). Pro Bot und Szene: mehrere Versuche, determinist
     python test_bots.py --model best                     # best_model statt latest_model
     python test_bots.py --video                          # pro Bot und Szene ein Video (1. Versuch)
     python test_bots.py --every 30                       # alle 30 min wiederholen (neuer Trainingsstand)
+    python test_bots.py --scenes terrain --level 0.8     # Zufallsgelände, Schwierigkeit 0..1 (Standard 0.5)
 
 Ergebnisse (Tabelle + Videos): tests/<datum_zeit>/  (nicht versioniert)
 Live zuschauen:  mjpython watch.py runs/<bot> --scene parcours --seconds 45
@@ -80,11 +81,12 @@ def run(env, model, vecnorm, seed, frames):
             return dict(seconds=steps * base.dt, x=info["x_position"], max_x=max_x, fell=bool(term))
 
 
-def test_once(runs, scenes, which, episodes, seconds, video):
+def test_once(runs, scenes, which, episodes, seconds, video, level=0.5):
     out_dir = os.path.join(HERE, "tests", datetime.now().strftime("%Y-%m-%d_%H%M"))
     os.makedirs(out_dir, exist_ok=True)
     lines = [f"# Test {datetime.now():%d.%m.%Y %H:%M}", "",
-             f"Modell: `{which}`, {episodes} Versuche pro Szene, max. {seconds:g} s, deterministisch, Seeds 0–{episodes - 1}.", ""]
+             f"Modell: `{which}`, {episodes} Versuche pro Szene, max. {seconds:g} s, deterministisch, Seeds 0–{episodes - 1}"
+             + (f", Zufallsgelände Schwierigkeit {level:g}" if "terrain" in scenes else "") + ".", ""]
     header = "| Bot | Stand | Szene | ohne Sturz | Ø Distanz | Ø Tempo | Weitester Versuch | Parcours: erreicht |"
     lines += [header, "|---|---|---|---|---|---|---|---|"]
     print(header)
@@ -94,7 +96,8 @@ def test_once(runs, scenes, which, episodes, seconds, video):
         stand = f"{model.num_timesteps / 1e6:.1f} Mio."
         weights = reward_from_run(run_dir)
         for scene in scenes:
-            base = RoboWalkerEnv(scene=scene, render_mode="rgb_array" if video else None, **weights)
+            extra = {"terrain_level": level} if scene == "terrain" else {}
+            base = RoboWalkerEnv(scene=scene, render_mode="rgb_array" if video else None, **weights, **extra)
             env = gym.wrappers.TimeLimit(base, max_episode_steps=int(round(seconds / base.dt)))
             res = []
             for ep in range(episodes):
@@ -132,6 +135,7 @@ def main():
     p.add_argument("--seconds", type=float, default=30.0, help="max. Dauer pro Versuch (Parcours: ca. 30–45 s)")
     p.add_argument("--video", action="store_true", help="pro Bot und Szene ein Video vom 1. Versuch")
     p.add_argument("--every", type=float, default=0, help="alle N Minuten wiederholen (0 = einmal)")
+    p.add_argument("--level", type=float, default=0.5, help="Szene terrain: Schwierigkeit 0..1")
     args = p.parse_args()
 
     while True:
@@ -139,7 +143,7 @@ def main():
                                    if os.path.exists(os.path.join(d, f"{args.model}_model.zip")))
         if not runs:
             p.error("Keine Bots gefunden.")
-        test_once(runs, args.scenes, args.model, args.episodes, args.seconds, args.video)
+        test_once(runs, args.scenes, args.model, args.episodes, args.seconds, args.video, args.level)
         if not args.every:
             break
         print(f"Nächster Test in {args.every:g} min (Abbruch: Ctrl+C) ...")

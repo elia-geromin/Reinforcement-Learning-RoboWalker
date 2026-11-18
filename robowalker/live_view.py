@@ -74,6 +74,12 @@ class LiveViewer:
         except AttributeError:
             pass  # ältere mujoco-Version ohne Text-Overlay
 
+    def update_terrain(self, env):
+        """Szene terrain: nach jedem Reset das neue Gelände ins Fenster laden."""
+        hid = getattr(env, "_hfield_id", -1)
+        if hid >= 0 and self.handle is not None and self.running:
+            self.handle.update_hfield(hid)
+
     def close(self):
         if self.handle is not None:
             self.handle.close()

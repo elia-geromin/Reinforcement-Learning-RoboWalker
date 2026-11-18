@@ -10,6 +10,7 @@ Ende ist; danach starten alle neu (mit dem neuesten Trainingsstand).
     mjpython race.py --scene flat --seconds 20       # auf flachem Boden
     mjpython race.py runs/sac_v3e runs/sac_v3f       # nur bestimmte Bots
     mjpython race.py --model best                    # best_model statt latest_model
+    mjpython race.py --scene terrain --level 0.6     # Zufallsgelände, jede Runde neu (für alle gleich)
 
 Bedienung: Maus ziehen = Kamera drehen, Scrollen = Zoom. Die Kamera folgt dem Feld.
 """
@@ -46,11 +47,12 @@ def tint(model, rgb):
 
 
 class Bot:
-    def __init__(self, run_dir, which, scene, seconds, lane_y, color):
+    def __init__(self, run_dir, which, scene, seconds, lane_y, color, level=0.5):
         self.run_dir, self.which = run_dir, which
         self.name = os.path.basename(os.path.normpath(run_dir))
         self.color_name, rgb = color
-        self.base = RoboWalkerEnv(scene=scene, **reward_from_run(run_dir))
+        self.base = RoboWalkerEnv(scene=scene, **reward_from_run(run_dir),
+                                  **({"terrain_level": level} if scene == "terrain" else {}))
         self.env = gym.wrappers.TimeLimit(self.base, max_episode_steps=int(round(seconds / self.base.dt)))
         tint(self.base.model, rgb)
         self.lane_y = lane_y
@@ -92,6 +94,7 @@ def main():
     p.add_argument("--seconds", type=float, default=45.0, help="max. Dauer einer Runde")
     p.add_argument("--lane", type=float, default=1.0, help="Abstand der Bahnen in m")
     p.add_argument("--speed", type=float, default=1.0, help="1 = Echtzeit")
+    p.add_argument("--level", type=float, default=0.5, help="Szene terrain: Schwierigkeit 0..1")
     args = p.parse_args()
 
     runs = args.runs or sorted(d for d in glob.glob(os.path.join(HERE, "runs", "*"))
@@ -99,7 +102,7 @@ def main():
     if not runs:
         p.error("Keine Bots gefunden.")
     n = len(runs)
-    bots = [Bot(r, args.model, args.scene, args.seconds, (i - (n - 1) / 2) * args.lane, COLORS[i % len(COLORS)])
+    bots = [Bot(r, args.model, args.scene, args.seconds, (i - (n - 1) / 2) * args.lane, COLORS[i % len(COLORS)], args.level)
             for i, r in enumerate(runs)]
     for b in bots:
         print(f"{b.color_name:8s} {b.name}  ({b.policy.num_timesteps / 1e6:.1f} Mio. Schritte, Bahn y = {b.lane_y:+.1f} m)")
@@ -117,7 +120,8 @@ def main():
     while viewer.running:
         for b in bots:
             b.reload()
-            b.reset(seed=rnd)
+            b.reset(seed=rnd)  # gleicher Seed -> auf terrain für alle das gleiche Gelände
+        viewer.update_terrain(lead.base)
         rnd += 1
         while viewer.running and not all(b.done for b in bots):
             for b in bots:

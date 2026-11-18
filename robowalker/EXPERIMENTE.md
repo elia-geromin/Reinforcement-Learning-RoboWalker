@@ -33,7 +33,7 @@ Rewards verschiedener Varianten sind **nicht vergleichbar**. Verglichen wird üb
 | `sac_v3c` | v2.1 | `w_upright=2`, `w_air=15` | 16,1 Mio. | archiviert, gestoppt 16.11. | **Reward Hacking:** steht lange im Ausfallschritt, erst spät 0,75 m/s (90 % ohne Sturz), klar langsamster der Runde 2 | [archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md](archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md) |
 | `sac_v3d` | v2.1 | `w_upright=2`, `w_healthy=1.5` | 37,3 Mio. | archiviert, gestoppt 18.11. | best_model (12,25 Mio.): 1,33 m/s, 100 % ohne Sturz, Ø 26,6 m in 20 s. Danach 25 Mio. Schritte Plateau, deterministisch unzuverlässig (final 0,22 m/s, 50 % ohne Sturz) | [archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md](archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md) |
 | `sac_v3e` | v2.1 | `w_upright=2`, `w_forward=5` | 37,2 Mio. | läuft, **jetzt bester** | latest (37,2 Mio.): 1,44 m/s, 100 % ohne Sturz, Ø 28,7 m in 20 s, Neigung 5°; wird weiter besser | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
-| `sac_v3b` | v2.1 | `w_upright=2` | 39,6 Mio. | läuft, stagniert | best_model (19,7 Mio.): 1,26 m/s, 100 % ohne Sturz, Ø 25,3 m; latest gleich schnell, aber 80 % ohne Sturz | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
+| `sac_v3b` | v2.1 | `w_upright=2` | 40,8 Mio. | archiviert, gestoppt 18.11. | best_model (19,7 Mio.): 1,26 m/s, 100 % ohne Sturz, Ø 25,3 m. Danach Plateau, final steht nur noch (0,02 m/s) | [archiv/2026-11-18_reward_v2.1b_sac_v3b/GEWICHTE.md](archiv/2026-11-18_reward_v2.1b_sac_v3b/GEWICHTE.md) |
 | `sac_v3f` | v2.1 | `w_upright=2`, `w_healthy=2` | 21,0 Mio. | läuft | best_model (20,6 Mio.): 1,26 m/s, 90 % ohne Sturz; beugt als einziger ein Knie deutlich (rechts 26°) | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
 | `sac_v3g` | v2.1 | `w_upright=2`, `w_healthy=2`, `w_knee=1` | 20,9 Mio. | archiviert, gestoppt 18.11. | Knie-Term wirkt nicht (`r_knee` ≈ 0,01, Knie gestreckt). best_model (8,7 Mio.): 1,28 m/s, 70 % ohne Sturz; latest 0,66 m/s, dreht vom Kurs ab | [archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md](archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md) |
 
@@ -306,6 +306,50 @@ Werte: Anteil Versuche ohne Sturz, Ø Distanz. *Eis nach der Korrektur unten gem
 
 Nächster Schritt für Gelände: Feintuning eines guten Bots mit `--scene rough` bzw. `parcours` und
 `--init-from`. Robuster Gang zuerst auf leicht unebenem Boden, dann Treppe.
+
+## Runde 4: Gelände mit Höhenkarte und Lehrplan (vorbereitet 18.11.2026)
+
+**Ziel:** Die Bots sollen am Ende „normal“ überall gehen können: auf Steinen, Rampen, Treppen,
+über Balken. Der Szenentest vom 18.11. zeigte: Die flach trainierten, blinden Bots fallen
+beim ersten Hindernis. Darum drei Änderungen:
+
+1. **Höhenkarte („Augen“):** Option `height_scan=1` ergänzt die Beobachtung um 24 Werte, die
+   Geländehöhe an 8 × 3 Punkten bis 1,2 m vor dem Roboter (relativ zum Boden unter ihm). Auf
+   ebenem Boden alles 0.
+2. **Zufallsgelände bei jeder Episode** (Szene `terrain`, `terrain.py`): Steine, Rampen, Treppen
+   hoch/runter, Balken in zufälliger Reihenfolge. Jede Episode ist eine neue Strecke, dadurch
+   kann der Bot nichts auswendig lernen. Der Parcours (`parcours`) wird **nie trainiert** und
+   bleibt die Prüfstrecke.
+3. **Lehrplan (Curriculum):** Schwierigkeit 0..1, beginnt bei 0 (fast flach). Kommt der Bot
+   weiter als 60 % von 26 m (Zieltempo × 20 s), wird es 0,05 schwerer; schafft er weniger als
+   25 %, 0,05 leichter. Stand im TensorBoard unter `terrain/level`. Videos und Eval laufen
+   auf fester Schwierigkeit 0,5, damit sie vergleichbar bleiben.
+
+**Übertragen der bisherigen Bots:** Mit Höhenkarte hat das Netz 75 statt 51 Eingänge.
+`--init-from` erweitert die erste Schicht automatisch; die neuen Eingänge bekommen Gewicht 0.
+Geprüft: Aktionen und Q-Werte sind danach exakt gleich wie beim Original. Der Bot startet also
+mit seinem ganzen Können und lernt die Höhenkarte nach und nach zu nutzen. `--init-from` nimmt
+jetzt auch eine bestimmte Datei, z. B. einen Checkpoint. Das ist wichtig, weil die neuesten Stände stark
+schwanken (v3e stand beim Test um 15:30 nur noch).
+
+| Lauf | Start ab | Szene | Änderung gegenüber Vorlage | Frage |
+|---|---|---|---|---|
+| `sac_v4a` | `sac_v3e` Checkpoint 37,2 Mio. (1,44 m/s, 100 % ohne Sturz) | `terrain` | `height_scan=1` | Lernt der schnellste Bot mit Höhenkarte und Lehrplan Gelände? |
+| `sac_v4b` | `sac_v3f` best_model 20,6 Mio. (beugt das Knie bis 26°) | `terrain` | `height_scan=1` | Hilft ein Bot, der schon das Knie beugt, für Treppen? |
+
+`sac_v3b` wurde dafür gestoppt und archiviert. `sac_v3e` und `sac_v3f` laufen auf flachem
+Boden weiter (Vergleich).
+
+Startbefehle (je ein eigenes Terminal, im Ordner `robowalker/` mit aktivierter `.venv`):
+
+```bash
+caffeinate -i python train.py --name sac_v4a --scene terrain --init-from runs/sac_v3e/checkpoints/model_37200000_steps.zip --steps 1000000000 --reward w_upright=2,w_forward=5,height_scan=1 --note "Runde 4: Gelände + Höhenkarte, ab v3e 37,2 Mio."
+caffeinate -i python train.py --name sac_v4b --scene terrain --init-from runs/sac_v3f/best_model.zip --steps 1000000000 --reward w_upright=2,w_healthy=2,height_scan=1 --note "Runde 4: Gelände + Höhenkarte, ab v3f best (Knie)"
+```
+
+Auswertung: `terrain/level` im TensorBoard, `python test_bots.py --scenes terrain parcours flat`
+und `mjpython race.py --scene parcours`. Erfolg = Parcours-Ziel erreicht, flach weiterhin
+1,3 m/s ohne Sturz, Knie-Umfang deutlich grösser als bisher.
 
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 

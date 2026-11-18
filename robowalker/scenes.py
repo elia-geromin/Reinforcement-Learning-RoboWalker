@@ -14,6 +14,8 @@ und weitertrainieren (train.py --init-from).
     parcours  Hindernis-Parcours zum Testen (nicht zum Trainieren gedacht), ca. 45 m lang:
             Steine -> drei Querbalken (4/7/10 cm) -> Treppe hoch, Plateau, Treppe runter
             -> Rampe 8° -> Ziel-Plateau. Abschnitte: PARCOURS_SECTIONS
+    terrain   Zufallsgelände (Höhenfeld), bei jeder Episode NEU erzeugt (terrain.py), mit
+            Schwierigkeit 0..1 – zum Trainieren auf Gelände, ohne dass der Bot eine Strecke auswendig lernt
 
 Alle Gelände-Geoms liegen in Gruppe TERRAIN_GROUP. Damit misst die Umgebung per Strahl die
 Höhe des Torsos ÜBER DEM BODEN darunter (nicht über z = 0) – sonst würde z. B. auf der
@@ -25,7 +27,8 @@ import math
 import mujoco
 import numpy as np
 
-SCENES = ("flat", "rough", "slope", "stairs", "ice", "parcours")
+SCENES = ("flat", "rough", "slope", "stairs", "ice", "parcours", "terrain")
+HFIELD_NAME = "terrain"
 TERRAIN_GROUP = 2  # Roboter: 0, Deko: 1 – Gruppe 2 ist im Viewer standardmässig sichtbar
 _TERRAIN_RGBA = [0.45, 0.47, 0.52, 1]
 _OBSTACLE_RGBA = [0.85, 0.45, 0.15, 1]  # Querbalken orange, damit man sie im Video sieht
@@ -137,5 +140,21 @@ def build_model(xml_path: str, scene: str = "flat") -> mujoco.MjModel:
         _stairs(world, 17.2, n, height, depth, base=0.0, up=False, prefix="down")
         end, rise = _ramp(world, 22.0, 5.0, 8, "ramp")
         _box(world, "goal_plateau", (end + 9, 0, rise / 2), (9, 2.0, rise / 2))
+
+    elif scene == "terrain":
+        import terrain
+        hf = spec.add_hfield()
+        hf.name = HFIELD_NAME
+        hf.size = terrain.HFIELD_SIZE
+        hf.nrow, hf.ncol = terrain.NROW, terrain.NCOL
+        hf.userdata = [0.5] * (terrain.NROW * terrain.NCOL)  # Platzhalter, die Umgebung füllt es pro Episode
+        g = world.add_geom()
+        g.name = "terrain"
+        g.type = mujoco.mjtGeom.mjGEOM_HFIELD
+        g.hfieldname = HFIELD_NAME
+        g.pos = terrain.HFIELD_POS
+        g.group = TERRAIN_GROUP
+        g.rgba = [0.42, 0.45, 0.50, 1]
+        floor.pos = [0, 0, -terrain.Z_RANGE - 0.01]  # Boden unter das Gelände, sonst stünde er auf unsichtbarem Grund
 
     return spec.compile()

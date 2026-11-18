@@ -55,6 +55,8 @@ class WalkStatsCallback(BaseCallback):
             if ep is not None:
                 self.logger.record_mean("walk/distance_x", info.get("x_position", 0.0))
                 self.logger.record_mean("walk/episode_seconds", ep["l"] * 0.02)
+                if "terrain_level" in info:  # Szene terrain: Stand des Lehrplans
+                    self.logger.record_mean("terrain/level", info["terrain_level"])
             if "x_velocity" in info:
                 self.logger.record_mean("walk/x_velocity", info["x_velocity"])
         return True
@@ -93,6 +95,7 @@ class LiveViewCallback(BaseCallback):
         info = self.locals["infos"][0]
         dist = info.get("x_position", 0.0)
         if self.locals["dones"][0]:
+            self.viewer.update_terrain(self.base)
             self.episode += 1
             self.best_distance = max(self.best_distance, dist)
             self.last_distances = (self.last_distances + [dist])[-20:]
@@ -159,7 +162,8 @@ class ProgressVideo(BaseCallback):
         try:
             import imageio
             if self.env is None:
-                self.env = RoboWalkerEnv(scene=self.scene, **self.reward, render_mode="rgb_array", width=512, height=384)  # durch 16 teilbar (ffmpeg)
+                self.env = RoboWalkerEnv(scene=self.scene, **self.reward, **terrain_fixed(self.scene),
+                                         render_mode="rgb_array", width=512, height=384)  # durch 16 teilbar (ffmpeg)
             vn = self.model.get_vec_normalize_env()
             obs, _ = self.env.reset(seed=self.seed)
             frames, dist = [self.env.render()], 0.0
@@ -226,6 +230,63 @@ class SaveReplayBuffer(BaseCallback):
         return True
 
 
+def terrain_fixed(scene):
+    """Videos und Eval auf Zufallsgelände: feste mittlere Schwierigkeit, damit sie vergleichbar bleiben
+    (das Training selbst nutzt den Lehrplan)."""
+    return {"terrain_level": 0.5} if scene == "terrain" else {}
+
+
+def init_source(path):
+    """--init-from: Lauf-Ordner (neuester Stand) ODER eine bestimmte .zip (z. B. ein Checkpoint).
+    Gibt (model_zip, vecnormalize_pkl | None, lauf_ordner) zurück."""
+    path = os.path.abspath(path)
+    if path.endswith(".zip"):
+        run_dir = os.path.dirname(path)
+        if os.path.basename(run_dir) == "checkpoints":
+            run_dir = os.path.dirname(run_dir)
+        steps = os.path.basename(path).split("_")[-2] if path.endswith("_steps.zip") else None
+        vn = os.path.join(os.path.dirname(path), f"model_vecnormalize_{steps}_steps.pkl") if steps else None
+        return path, vn, run_dir
+    src, vn = newest_saved_state(path)
+    return src, vn, path
+
+
+def load_expanded(algo_cls, src, env, run_dir, seed, device):
+    """Gewichte übernehmen, auch wenn die neue Umgebung MEHR Beobachtungswerte hat (z. B. Höhenkarte).
+
+    Die zusätzlichen Eingänge werden hinten angehängt und bekommen in der ersten Schicht Gewicht 0.
+    Damit verhält sich das Netz anfangs exakt wie vorher (auf ebenem Boden ist die Höhenkarte 0)
+    und lernt die neuen Eingänge erst nach und nach zu nutzen. Nur SAC.
+    """
+    old = algo_cls.load(src, device=device)
+    old_obs = old.observation_space.shape[0]
+    new_obs = env.observation_space.shape[0]
+    if old_obs == new_obs:
+        return algo_cls.load(src, env=env, device=device, tensorboard_log=os.path.join(run_dir, "tb")), False
+    if algo_cls is not SAC or new_obs < old_obs:
+        raise SystemExit(f"Beobachtung {old_obs} -> {new_obs} Werte: nur für SAC und nur Erweitern möglich")
+    model = build_model("sac", env, run_dir, seed, device)
+    act = env.action_space.shape[0]
+    new_sd, old_sd = model.policy.state_dict(), old.policy.state_dict()
+    for k, v in new_sd.items():
+        o = old_sd[k]
+        if o.shape == v.shape:
+            v.copy_(o)
+        elif v.dim() == 2 and o.shape[1] == old_obs:                 # Actor: Eingang = Beobachtung
+            v.zero_()
+            v[:, :old_obs] = o
+        elif v.dim() == 2 and o.shape[1] == old_obs + act:           # Critic: Eingang = Beobachtung + Aktion
+            v.zero_()
+            v[:, :old_obs] = o[:, :old_obs]
+            v[:, new_obs:] = o[:, old_obs:]
+        else:
+            raise SystemExit(f"Kann {k} nicht übertragen: {tuple(o.shape)} -> {tuple(v.shape)}")
+    model.policy.load_state_dict(new_sd)
+    with torch.no_grad():
+        model.log_ent_coef.copy_(old.log_ent_coef)  # gleiche Erkundungs-Stärke wie zuletzt
+    return model, True
+
+
 def newest_saved_state(run_dir):
     """Neuesten gespeicherten Stand finden: final_model, latest_model oder letzter Checkpoint.
 
@@ -271,7 +332,8 @@ def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=Non
         make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_cls, env_kwargs={"scene": scene, **(reward or {})},
         monitor_dir=monitor_dir, monitor_kwargs={"info_keywords": ("x_position",)},
     )
-    eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000, env_kwargs={"scene": scene, **(reward or {})})
+    eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000,
+                            env_kwargs={"scene": scene, **(reward or {}), **terrain_fixed(scene)})
     if algo == "ppo":  # PPO profitiert stark von normalisierten Beobachtungen und Rewards
         env = VecNormalize(env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
         eval_env = VecNormalize(eval_env, norm_obs=True, norm_reward=False, training=False)
@@ -369,7 +431,8 @@ def main():
     p.add_argument("--scene", choices=SCENES, default=None,
                    help="Gelände (Standard: flat; bei --resume das Gelände des Laufs)")
     p.add_argument("--init-from", default=None,
-                   help="neuer Lauf, startet mit den Gewichten aus diesem runs/<name>-Ordner (Feintuning)")
+                   help="neuer Lauf, startet mit den Gewichten aus diesem runs/<name>-Ordner (neuester Stand) "
+                        "oder einer bestimmten .zip, z. B. runs/<name>/checkpoints/model_37200000_steps.zip")
     p.add_argument("--live", action="store_true", help="Training live im MuJoCo-Fenster zeigen (macOS: mjpython)")
     p.add_argument("--live-speed", type=float, default=0.0, help="0 = max. Tempo, 1 = Echtzeit")
     p.add_argument("--video-every", type=int, default=200_000, help="alle N Schritte ein Video nach runs/<name>/videos/")
@@ -406,7 +469,7 @@ def main():
     else:
         if args.init_from:
             args.init_from = os.path.abspath(args.init_from)
-            args.algo = json.load(open(os.path.join(args.init_from, "config.json")))["algo"]
+            args.algo = json.load(open(os.path.join(init_source(args.init_from)[2], "config.json")))["algo"]
         name = args.name or f"{args.algo}_{time.strftime('%Y%m%d_%H%M%S')}"
         run_dir = os.path.join(HERE, "runs", name)
     args.scene = args.scene or "flat"
@@ -443,14 +506,13 @@ def main():
         # Gleicher Roboter -> gleiche Beobachtung/Aktionen -> Gewichte passen direkt.
         # Neuer Lauf: eigener Ordner, Schrittzähler ab 0, leerer Replay-Buffer (Erfahrungen der alten Szene
         # würden das Lernen in der neuen eher stören).
-        src, vn = newest_saved_state(args.init_from)
+        src, vn, _ = init_source(args.init_from)
         if args.algo == "ppo" and vn is not None and os.path.exists(vn):
             env = VecNormalize.load(vn, env.venv)  # Normalisierung weiterverwenden und weiter anpassen
             env.training = True
-        model = algo_cls.load(src, env=env, device=args.device,
-                              tensorboard_log=os.path.join(run_dir, "tb"))
-        print(f"Starte mit Gewichten aus {os.path.relpath(src, HERE)} ({model.num_timesteps:,} Schritte "
-              f"vortrainiert) in Szene '{args.scene}'")
+        model, expanded = load_expanded(algo_cls, src, env, run_dir, args.seed, args.device)
+        print(f"Starte mit Gewichten aus {os.path.relpath(src, HERE)} in Szene '{args.scene}'"
+              + (f" – Netz erweitert auf {env.observation_space.shape[0]} Eingänge (neue Gewichte = 0)" if expanded else ""))
     else:
         model = build_model(args.algo, env, run_dir, args.seed, args.device)
 

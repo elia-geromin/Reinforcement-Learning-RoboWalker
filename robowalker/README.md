@@ -36,7 +36,8 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 |---|---|
 | `humanoid.xml` | MuJoCo-Modell und einzige Quelle der Geometrie |
 | `robowalker_env.py` | Gymnasium-Umgebung mit Beobachtung, Aktion, Reward und Abbruchbedingung |
-| `scenes.py` | Gelände-Varianten (flat, rough, slope, stairs, ice, parcours) für dieselbe Figur |
+| `scenes.py` | Gelände-Varianten (flat, rough, slope, stairs, ice, parcours, terrain) für dieselbe Figur |
+| `terrain.py` | Zufallsgelände-Generator für die Szene `terrain` (bei jeder Episode neu, Schwierigkeit 0..1) |
 | `train.py` | SAC- oder PPO-Training, Evaluation, Checkpoints und TensorBoard-Logs |
 | `evaluate.py` | Policy testen, Video rendern und `rollout.npz` exportieren |
 | `watch.py` | Live-Fenster: zeigt laufend den aktuellen Trainingsstand in Echtzeit |
@@ -52,7 +53,7 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `tests/` | Ergebnisse von `test_bots.py` (Tabelle `ergebnis.md` und Videos); wird nicht versioniert |
 | `runs_archiv/` | Trainingsordner gestoppter Läufe (Checkpoints, Replay-Buffer, TensorBoard-Logs), damit `runs/` und TensorBoard nur die aktuellen zeigen; wird nicht versioniert. Weiter auswerten z. B. mit `python evaluate.py runs_archiv/sac_v3d` oder `tensorboard --logdir runs_archiv` |
 | `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (wird von `train.py` nachgeführt) |
-| `archiv/` | archivierte Videos und Modelle abgeschlossener Läufe (`sac_v1`, `sac_v2`, `sac_v3`, `sac_v3a`, `sac_v3c`, `sac_v3d`, `sac_v3g`), jeweils mit `GEWICHTE.md`; Übersicht in `EXPERIMENTE.md` |
+| `archiv/` | archivierte Videos und Modelle abgeschlossener Läufe (`sac_v1`, `sac_v2`, `sac_v3`, `sac_v3a`, `sac_v3b`, `sac_v3c`, `sac_v3d`, `sac_v3g`), jeweils mit `GEWICHTE.md`; Übersicht in `EXPERIMENTE.md` |
 
 ## Installation
 
@@ -247,6 +248,7 @@ wird beim Laden ergänzt, `humanoid.xml` bleibt unverändert.
 | `slope` | ab 2 m eine Rampe mit 8° Steigung, danach Plateau |
 | `stairs` | ab 2 m 12 Stufen à 8 cm, danach Plateau |
 | `ice` | rutschiger Boden (Reibung 0.25 statt 0.9; seit 18.11.2026 wirksam, vorher galt die Fuss-Reibung) |
+| `terrain` | **Zufallsgelände, bei jeder Episode neu** (Steine, Rampen, Treppen hoch/runter, Balken), Schwierigkeit 0..1 mit Lehrplan; zum Trainieren auf Gelände ohne Auswendiglernen |
 | `parcours` | Test-Parcours, ca. 45 m: Steine (2–6 m), drei Querbalken 4/7/10 cm (7–10 m), 8 Stufen à 6 cm hoch, Plateau, 8 Stufen runter (12–20,4 m), Rampe 8° (22–27 m), Ziel-Plateau |
 
 Beobachtung und Aktionen sind in allen Szenen gleich. Die Höhe des Torsos wird
@@ -258,6 +260,14 @@ der neuen Szene als **neuen Lauf** weitertrainieren (Feintuning):
 python train.py --name sac_flat                                              # 1. Grundlage
 python train.py --scene stairs --init-from runs/sac_flat --name sac_stairs   # 2. Feintuning
 ```
+
+`--init-from` nimmt einen Lauf-Ordner (neuester Stand) oder eine bestimmte Datei, z. B.
+`runs/sac_v3e/checkpoints/model_37200000_steps.zip` oder `runs/sac_v3f/best_model.zip`.
+
+**Höhenkarte:** Mit `--reward height_scan=1` sieht der Bot das Gelände vor sich (24 Höhenwerte
+bis 1,2 m voraus). Startet man so mit `--init-from` von einem Bot ohne Höhenkarte, wird dessen
+Netz automatisch um die neuen Eingänge erweitert (Gewichte 0, Verhalten anfangs identisch).
+Beispiel Gelände-Training: Abschnitt „Runde 4“ in `EXPERIMENTE.md`.
 
 `--init-from` übernimmt die Gewichte (bei PPO auch die Normalisierung), beginnt
 aber mit eigenem Ordner, Schrittzähler 0 und leerem Replay-Buffer. Der
@@ -413,7 +423,8 @@ Damit war Stehenbleiben fast so attraktiv wie Laufen.
 - [x] Fortschritts-Videos alle 200'000 Schritte
 - [x] Szenen (rough, slope, stairs, ice) und Feintuning mit `--init-from`
 - [x] Test-Parcours und `test_bots.py` (alle Bots in allen Szenen testen)
-- [ ] Feintuning des besten Bots auf Gelände (`--scene rough`/`parcours` mit `--init-from`)
+- [x] Zufallsgelände mit Lehrplan (`--scene terrain`) und Höhenkarte (`height_scan=1`), Netz-Erweiterung bei `--init-from`
+- [ ] Runde 4: Gelände-Training (`sac_v4a`, `sac_v4b`) starten und auswerten
 - [ ] Langes Training auf dem Mac
 - [x] Reward v2: menschenähnliches Gehen statt Rennen (v1-Lauf archiviert)
 - [x] Reward v2.1: Kappung entfernt, nachdem er mit v2.0 nur stand

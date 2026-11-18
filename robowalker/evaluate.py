@@ -93,6 +93,7 @@ def main():
     p.add_argument("--video", default=None, help="MP4-Datei (benötigt: pip install imageio[ffmpeg])")
     p.add_argument("--out", default=None, help="Pfad für rollout.npz")
     p.add_argument("--scene", choices=SCENES, default=None, help="Gelände (Standard: das des Trainingslaufs)")
+    p.add_argument("--level", type=float, default=0.5, help="Szene terrain: Schwierigkeit 0..1")
     args = p.parse_args()
 
     if not args.random and not args.run:
@@ -101,7 +102,8 @@ def main():
     policy, vecnorm = (None, None) if args.random else load_policy(args.run, args.model, args.checkpoint)
     scene = run_scene(args.run, args.scene)
     print(f"Szene: {scene}")
-    env = RoboWalkerEnv(scene=scene, **reward_from_run(args.run), render_mode="rgb_array" if args.video else None)
+    env = RoboWalkerEnv(scene=scene, **reward_from_run(args.run), render_mode="rgb_array" if args.video else None,
+                        **({"terrain_level": args.level} if scene == "terrain" else {}))
     env = gym.wrappers.TimeLimit(env, max_episode_steps=1000)
     base = env.unwrapped
 
