@@ -30,9 +30,11 @@ Rewards verschiedener Varianten sind **nicht vergleichbar**. Verglichen wird üb
 | `sac_v3` | v2.1 | – (Basis v2.1) | 12,4 Mio. | archiviert, gestoppt 16.11. | Bester Stand bei 9 Mio.: 1,29 m/s, 90 % ohne Sturz. Danach **wieder schlechter**: steht am Schluss meist (final 0,01 m/s) | [archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md](archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md) |
 | `sac_v3a` | v2.1 | `w_arm=0.15`, `w_air=5`, `w_slip=0.1` | 2,5 Mio. | archiviert, gestoppt | Steht stabil (100 % ohne Sturz), trippelt nur mit ca. 0,16 m/s | [archiv/2026-11-14_reward_v2.1a_sac_v3a/GEWICHTE.md](archiv/2026-11-14_reward_v2.1a_sac_v3a/GEWICHTE.md) |
 | `sac_v3c` | v2.1 | `w_upright=2`, `w_air=15` | 16,1 Mio. | archiviert, gestoppt 16.11. | **Reward Hacking:** steht lange im Ausfallschritt, erst spät 0,75 m/s (90 % ohne Sturz), klar langsamster der Runde 2 | [archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md](archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md) |
-| `sac_v3d` | v2.1 | `w_upright=2`, `w_healthy=1.5` | 16,1 Mio. | läuft, **schnellster** | best_model (12,25 Mio.): 1,33 m/s, 100 % ohne Sturz, Ø 26,6 m in 20 s, Neigung 3°; im Training fällt er aber häufiger als `sac_v3b` | [runs/sac_v3d/GEWICHTE.md](runs/sac_v3d/GEWICHTE.md) |
-| `sac_v3e` | v2.1 | `w_upright=2`, `w_forward=5` | 16,2 Mio. | läuft | best_model (15,7 Mio.): 1,09 m/s, 100 % ohne Sturz, Ø 21,7 m, Neigung 4°; schwankt im Training stark | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
-| `sac_v3b` | v2.1 | `w_upright=2` | 18,6 Mio. | läuft, **am stabilsten** | best_model (11,6 Mio.): 1,25 m/s, 100 % ohne Sturz, Ø 25,0 m in 20 s, Neigung 4°; Training steigt stetig (zuletzt 71 % volle Episoden) | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
+| `sac_v3d` | v2.1 | `w_upright=2`, `w_healthy=1.5` | 37,3 Mio. | archiviert, gestoppt 18.11. | best_model (12,25 Mio.): 1,33 m/s, 100 % ohne Sturz, Ø 26,6 m in 20 s. Danach 25 Mio. Schritte Plateau, deterministisch unzuverlässig (final 0,22 m/s, 50 % ohne Sturz) | [archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md](archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md) |
+| `sac_v3e` | v2.1 | `w_upright=2`, `w_forward=5` | 37,2 Mio. | läuft, **jetzt bester** | latest (37,2 Mio.): 1,44 m/s, 100 % ohne Sturz, Ø 28,7 m in 20 s, Neigung 5°; wird weiter besser | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
+| `sac_v3b` | v2.1 | `w_upright=2` | 39,6 Mio. | läuft, stagniert | best_model (19,7 Mio.): 1,26 m/s, 100 % ohne Sturz, Ø 25,3 m; latest gleich schnell, aber 80 % ohne Sturz | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
+| `sac_v3f` | v2.1 | `w_upright=2`, `w_healthy=2` | 21,0 Mio. | läuft | best_model (20,6 Mio.): 1,26 m/s, 90 % ohne Sturz; beugt als einziger ein Knie deutlich (rechts 26°) | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
+| `sac_v3g` | v2.1 | `w_upright=2`, `w_healthy=2`, `w_knee=1` | 20,9 Mio. | archiviert, gestoppt 18.11. | Knie-Term wirkt nicht (`r_knee` ≈ 0,01, Knie gestreckt). best_model (8,7 Mio.): 1,28 m/s, 70 % ohne Sturz; latest 0,66 m/s, dreht vom Kurs ab | [archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md](archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md) |
 
 ## Reward-Versionen
 
@@ -246,6 +248,38 @@ caffeinate -i python train.py --name sac_v3g --steps 1000000000 --reward w_uprig
 Auswertung: neben Tempo/Sturz/Neigung auch **Knie-Bewegungsumfang, Schritte pro s und
 Schrittlänge** messen (wie in der Gangmessung oben), bei ca. 4 und 8 Mio. Schritten.
 
+## Vergleich 18.11.2026 (Runde 2 bei 37–40 Mio., Runde 3 bei 21 Mio.)
+
+Standardmessung (10 Episoden à 20 s, deterministisch, Seeds 0–9) für `best_model` **und**
+`latest_model`; Gang mit 3 Episoden wie in der Gangmessung vom 17.11.
+
+| Lauf | Modell | Tempo | ohne Sturz | Ø Distanz | Neigung | Schritte/s | Schrittlänge | Knie-Umfang l / r |
+|---|---|---|---|---|---|---|---|---|
+| `sac_v3b` | best 19,7 M | 1,26 m/s | 100 % | 25,3 m | 4° | 5,7 | 0,22 m | 1° / 1° |
+| `sac_v3b` | latest 39,6 M | 1,27 m/s | 80 % | 20,6 m | 9° | 6,2 | 0,21 m | 1° / 1° |
+| `sac_v3d` | best 12,25 M | 1,33 m/s | 100 % | 26,6 m | 3° | 8,1 | 0,16 m | 1° / 9° |
+| `sac_v3d` | latest 37,2 M | 1,30 m/s | 90 % | 23,6 m | 6° | 8,9 | 0,14 m | 1° / 1° |
+| `sac_v3e` | best 16,9 M | 1,31 m/s | 100 % | 26,2 m | 4° | 6,7 | 0,20 m | 8° / 18° |
+| **`sac_v3e`** | **latest 37,2 M** | **1,44 m/s** | **100 %** | **28,7 m** | 5° | 7,0 | 0,21 m | 1° / 13° |
+| `sac_v3f` | best 20,6 M | 1,26 m/s | 90 % | 23,0 m | 5° | 7,5 | 0,17 m | 1° / **26°** |
+| `sac_v3f` | latest 21,0 M | 1,13 m/s | 90 % | 20,4 m | 4° | 7,4 | 0,15 m | 1° / 27° |
+| `sac_v3g` | best 8,7 M | 1,28 m/s | 70 % | 18,7 m | 8° | 5,6 | 0,23 m | 1° / 8° |
+| `sac_v3g` | latest 20,9 M | 0,66 m/s | 80 % | 12,4 m | 5° | 5,5 | 0,08 m | 1° / 1° |
+
+**Befunde:**
+- **`sac_v3e` hat alle überholt.** Am 16.11. war er mit 1,09 m/s der langsamste der Runde 2, jetzt ist er mit 1,44 m/s der schnellste und stürzt nie. Die höhere Vorwärts-Belohnung (`w_forward=5`) brauchte länger, zahlt sich aber aus. Sein `best_model` (16,9 Mio.) ist schlechter als `latest`.
+- **`sac_v3b` stagniert:** Seit ca. 12 Mio. Schritten bleibt er bei rund 1,26 m/s, `latest` stürzt sogar öfter.
+- **`sac_v3d` baut ab:** Sein bestes Modell ist 25 Mio. Schritte alt, `latest` ist langsamer, stürzt öfter und nutzt das Knie nicht mehr. Wie `sac_v3` (Learning 6).
+- **Hybrid `sac_v3f` liegt nicht zwischen b und d,** sondern darunter (bei vergleichbaren 21 Mio. Schritten waren b und d schon bei 100 % ohne Sturz). Dafür beugt er als einziger ein Knie deutlich (rechts 26°), allerdings ohne Knie-Belohnung und nur auf einer Seite.
+- **Die Knie-Belohnung von `sac_v3g` wirkt nicht.** `r_knee` liegt bei ca. 0,01 pro Schritt (möglich wäre bis 2), die Knie bleiben gestreckt. Ein wenig Beugen bringt kaum etwas (1° ≈ 0,02), kostet aber Stabilität, und ein Sturz kostet den ganzen Steh-Bonus. Die Strategie wurde darum nie entdeckt. `latest` ist zudem stark abgefallen (0,66 m/s, `c_heading` −0,66, er dreht vom Kurs ab).
+- **`best_model` ist unzuverlässig:** Die Eval nutzt nur 5 Episoden. Ihr Score springt von Eval zu Eval stark (z. B. `sac_v3b`: 6818 → 479 → 6740), darum wird manchmal ein Zufallstreffer als „bestes“ Modell gespeichert (`sac_v3e`: best schlechter als latest).
+
+**Empfehlung:** `sac_v3d` und `sac_v3g` stoppen und archivieren (am 18.11. umgesetzt, siehe `archiv/2026-11-18_…`). `sac_v3e` weiterlaufen lassen
+(wird noch besser) und als Basis für die Tempo-Stufen nehmen (siehe Plan unten). `sac_v3b`
+kann gestoppt werden, sobald CPU gebraucht wird. `sac_v3f` noch bis ca. 30 Mio. beobachten.
+Für natürlichere Knie reicht `w_knee=1` nicht: entweder stärker (z. B. `w_knee=3`) oder mit
+`--init-from runs/sac_v3f` starten, der das Knie schon beugt.
+
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch
@@ -271,5 +305,7 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 14.11.2026 10:30 | `sac_v3a` | w_arm=0.15, w_air=5, w_slip=0.1 | flat | - | v2.1, Formungs-Terme Arme/Luftzeit/Rutschen halbiert | [runs/sac_v3a/GEWICHTE.md](runs/sac_v3a/GEWICHTE.md) |
 | 14.11.2026 10:31 | `sac_v3b` | w_upright=2 | flat | - | v2.1, Aufrecht-Belohnung verdoppelt | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
 | 14.11.2026 16:18 | `sac_v3c` | w_upright=2, w_air=15 | flat | - | Runde 2: wie v3b, Luftzeit-Belohnung 15 statt 10 | [archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md](archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md) |
-| 14.11.2026 16:18 | `sac_v3d` | w_healthy=1.5, w_upright=2 | flat | - | Runde 2: wie v3b, Steh-Bonus 1.5 statt 2.5 | [runs/sac_v3d/GEWICHTE.md](runs/sac_v3d/GEWICHTE.md) |
+| 14.11.2026 16:18 | `sac_v3d` | w_healthy=1.5, w_upright=2 | flat | - | Runde 2: wie v3b, Steh-Bonus 1.5 statt 2.5 | [archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md](archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md) |
 | 14.11.2026 16:19 | `sac_v3e` | w_forward=5, w_upright=2 | flat | - | Runde 2: wie v3b, Vorwaerts-Belohnung 5 statt 3 | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
+| 17.11.2026 00:02 | `sac_v3g` | w_healthy=2, w_upright=2, w_knee=1 | flat | - | Runde 3: Hybrid + Knie-Belohnung im Schwung | [archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md](archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md) |
+| 17.11.2026 00:02 | `sac_v3f` | w_healthy=2, w_upright=2 | flat | - | Runde 3: Hybrid v3b/v3d, Steh-Bonus 2.0 | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
