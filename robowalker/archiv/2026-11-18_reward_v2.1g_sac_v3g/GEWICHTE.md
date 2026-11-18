@@ -16,7 +16,7 @@ genau einer Änderung weniger: `sac_v3f` (läuft weiter). Gestoppt am 18.11.2026
 | `config.json` | Trainings-Parameter inkl. aller Reward-Gewichte (`reward_weights`) |
 | `evaluations.npz` | Evaluationsdaten des ganzen Laufs |
 
-Checkpoints, TensorBoard-Logs, Monitor-Daten und Replay-Buffer bleiben unter `runs/sac_v3g/` (nicht versioniert).
+Checkpoints, TensorBoard-Logs, Monitor-Daten und Replay-Buffer bleiben unter `runs_archiv/sac_v3g/` (nicht versioniert).
 
 ## Warum gestoppt
 

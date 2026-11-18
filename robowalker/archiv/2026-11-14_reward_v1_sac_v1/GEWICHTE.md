@@ -15,7 +15,7 @@ nicht verloren gehen, liegen sie hier.
 | `config.json` | Trainings-Parameter des Laufs |
 | `evaluations.npz` | Evaluationsdaten (nur ab dem letzten Fortsetzen, ca. 9,0–9,3 Mio.) |
 
-Checkpoints, TensorBoard-Logs und Replay-Buffer liegen weiterhin unter `runs/sac_v1/`
+Checkpoints, TensorBoard-Logs und Replay-Buffer liegen unter `runs_archiv/sac_v1/`
 (nicht versioniert, ca. 1,2 GB).
 
 ## Trainings-Setup

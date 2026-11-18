@@ -46,7 +46,8 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `play_in_blender.py` | Exportierte Bewegung als Blender-Animation abspielen |
 | `robowalker.blend` | vorbereitete Blender-Szene |
 | `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
-| `runs/` | lokale Trainingsausgaben; wird nicht versioniert |
+| `runs/` | lokale Trainingsausgaben der **laufenden** Trainings; wird nicht versioniert |
+| `runs_archiv/` | Trainingsordner gestoppter Läufe (Checkpoints, Replay-Buffer, TensorBoard-Logs), damit `runs/` und TensorBoard nur die aktuellen zeigen; wird nicht versioniert. Weiter auswerten z. B. mit `python evaluate.py runs_archiv/sac_v3d` oder `tensorboard --logdir runs_archiv` |
 | `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (wird von `train.py` nachgeführt) |
 | `archiv/` | archivierte Videos und Modelle abgeschlossener Läufe (`sac_v1`, `sac_v2`, `sac_v3`, `sac_v3a`, `sac_v3c`, `sac_v3d`, `sac_v3g`), jeweils mit `GEWICHTE.md`; Übersicht in `EXPERIMENTE.md` |
 

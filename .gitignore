@@ -19,6 +19,7 @@ __pycache__/
 
 # RoboWalker training output
 robowalker/runs/
+robowalker/runs_archiv/
 robowalker/rollout.npz
 robowalker/*.mp4
 robowalker/*.avi

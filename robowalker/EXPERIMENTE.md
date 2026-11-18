@@ -16,7 +16,8 @@ Abschnitt „Modell und Reward“.
    sieht, und die Zeile in der **Übersicht** unten nachführen (Schritte, Status, Ergebnis).
 4. **Archivieren** (wenn ein Ansatz abgeschlossen ist): Videos, `best_model.zip`, `final_model.zip`,
    `config.json`, `eval/evaluations.npz` und `GEWICHTE.md` nach `archiv/<datum>_<reward>_<name>/` kopieren
-   bzw. verschieben. Checkpoints und Replay-Buffer bleiben in `runs/` (zu gross für Git).
+   bzw. verschieben. Danach den ganzen Ordner `runs/<name>/` nach `runs_archiv/<name>/` verschieben
+   (Checkpoints, Replay-Buffer, Logs; zu gross für Git, wird nicht versioniert). So enthält `runs/` nur laufende Trainings.
 
 Rewards verschiedener Varianten sind **nicht vergleichbar**. Verglichen wird über Tempo
 (`walk/x_velocity`), Distanz (`walk/distance_x`), Standdauer und die Videos.

@@ -18,7 +18,7 @@ und unmenschlich).
 | `config.json` | Trainings-Parameter des Laufs |
 | `evaluations.npz` | Evaluationsdaten des ganzen Laufs |
 
-Checkpoints, TensorBoard-Logs und Replay-Buffer liegen weiterhin unter `runs/sac_v2/`
+Checkpoints, TensorBoard-Logs und Replay-Buffer liegen unter `runs_archiv/sac_v2/`
 (nicht versioniert).
 
 ## Trainings-Setup

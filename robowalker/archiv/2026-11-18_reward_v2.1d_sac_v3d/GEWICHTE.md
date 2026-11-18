@@ -19,7 +19,7 @@ Parallel liefen: `sac_v3b`, `sac_v3e` (inzwischen bester, 1,44 m/s), `sac_v3f` u
 | `config.json` | Trainings-Parameter inkl. aller Reward-Gewichte (`reward_weights`) |
 | `evaluations.npz` | Evaluationsdaten des ganzen Laufs |
 
-Checkpoints, TensorBoard-Logs, Monitor-Daten und Replay-Buffer bleiben unter `runs/sac_v3d/` (nicht versioniert).
+Checkpoints, TensorBoard-Logs, Monitor-Daten und Replay-Buffer bleiben unter `runs_archiv/sac_v3d/` (nicht versioniert).
 
 ## Warum gestoppt
 

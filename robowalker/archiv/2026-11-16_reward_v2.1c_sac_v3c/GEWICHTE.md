@@ -18,7 +18,7 @@ siehe `../2026-11-16_reward_v2.1_sac_v3/`). Übersicht aller Läufe: `../../EXPE
 | `config.json` | Trainings-Parameter inkl. aller Reward-Gewichte (`reward_weights`) |
 | `evaluations.npz` | Evaluationsdaten des ganzen Laufs |
 
-Checkpoints, TensorBoard-Logs, Monitor-Daten und Replay-Buffer bleiben unter `runs/sac_v3c/` (nicht versioniert).
+Checkpoints, TensorBoard-Logs, Monitor-Daten und Replay-Buffer bleiben unter `runs_archiv/sac_v3c/` (nicht versioniert).
 
 ## Warum gestoppt
 
