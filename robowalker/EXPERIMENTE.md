@@ -281,6 +281,32 @@ kann gestoppt werden, sobald CPU gebraucht wird. `sac_v3f` noch bis ca. 30 Mio. 
 Für natürlichere Knie reicht `w_knee=1` nicht: entweder stärker (z. B. `w_knee=3`) oder mit
 `--init-from runs/sac_v3f` starten, der das Knie schon beugt.
 
+## Szenentest 18.11.2026: Wie gut laufen die Bots auf fremdem Gelände?
+
+`python test_bots.py --video`: aktueller Stand (`latest_model`), 5 Versuche pro Szene, max. 30 s,
+deterministisch, **ohne** Feintuning. Alle Bots wurden nur auf flachem Boden trainiert.
+
+| Bot (Stand) | flat | rough | slope | stairs | ice* | parcours |
+|---|---|---|---|---|---|---|
+| `sac_v3b` (39,7 Mio.) | 100 %, 39,9 m | 0 %, 1,7 m | 0 %, 3,0 m | 0 %, 2,4 m | 0 %, 0,9 m | 0 %, 4,0 m (max. 7,1 m, Balken) |
+| `sac_v3e` (37,3 Mio.) | 20 %, 8,9 m | 0 %, 2,8 m | 0 %, 1,4 m | 0 %, 1,0 m | 0 %, 1,6 m | 0 %, 1,5 m (max. 5,3 m) |
+| `sac_v3f` (21,1 Mio.) | 100 %, 34,6 m | 0 %, 2,0 m | 0 %, 3,0 m | 0 %, 2,3 m | 0 %, 8,1 m (max. 35 m) | 0 %, 2,6 m (max. 3,7 m) |
+
+Werte: Anteil Versuche ohne Sturz, Ø Distanz. *Eis nach der Korrektur unten gemessen.
+
+- **Kein Bot übersteht fremdes Gelände.** Alle fallen beim ersten Hindernis (Stein, Rampe,
+  erste Stufe). Erwartbar: Die Bots sind blind, und der Stelzengang mit gestreckten Knien
+  und kurzen Schritten kann keine Höhenunterschiede ausgleichen.
+- **`sac_v3f` kommt auf Eis am weitesten** (ein Versuch 35 m). Er beugt als einziger ein Knie.
+- **`sac_v3e` ist im aktuellen Stand instabil:** Bei 37,2 Mio. noch 100 % ohne Sturz, bei
+  37,3 Mio. nur 20 %. Die Policy schwankt also stark von Stand zu Stand (vgl. `sac_v3d`).
+- **Fehler gefunden und behoben:** Die Szene `ice` war bisher wirkungslos. MuJoCo nimmt bei
+  einem Kontakt die höhere Reibung der beiden Geoms, also die der Füsse (0,9). Seit
+  dem 18.11. hat der Eis-Boden `priority=1`, seine Reibung von 0,25 gilt jetzt.
+
+Nächster Schritt für Gelände: Feintuning eines guten Bots mit `--scene rough` bzw. `parcours` und
+`--init-from`. Robuster Gang zuerst auf leicht unebenem Boden, dann Treppe.
+
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch

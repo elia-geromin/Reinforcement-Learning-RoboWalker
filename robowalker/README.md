@@ -36,10 +36,12 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 |---|---|
 | `humanoid.xml` | MuJoCo-Modell und einzige Quelle der Geometrie |
 | `robowalker_env.py` | Gymnasium-Umgebung mit Beobachtung, Aktion, Reward und Abbruchbedingung |
-| `scenes.py` | Gelände-Varianten (flat, rough, slope, stairs, ice) für dieselbe Figur |
+| `scenes.py` | Gelände-Varianten (flat, rough, slope, stairs, ice, parcours) für dieselbe Figur |
 | `train.py` | SAC- oder PPO-Training, Evaluation, Checkpoints und TensorBoard-Logs |
 | `evaluate.py` | Policy testen, Video rendern und `rollout.npz` exportieren |
 | `watch.py` | Live-Fenster: zeigt laufend den aktuellen Trainingsstand in Echtzeit |
+| `race.py` | Rennen: alle laufenden Bots gleichzeitig in einem Live-Fenster, je eigene Bahn und Farbe (trainiert nichts) |
+| `test_bots.py` | alle laufenden Bots in allen Szenen testen (trainiert nichts), Tabelle und Videos nach `tests/` |
 | `live_view.py` | MuJoCo-Live-Fenster, von `train.py --live` und `watch.py` verwendet |
 | `plot_training.py` | Lernkurven aus den Monitor-CSV-Dateien zeichnen |
 | `build_humanoid_blender.py` | Humanoid aus `humanoid.xml` in Blender aufbauen |
@@ -47,6 +49,7 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `robowalker.blend` | vorbereitete Blender-Szene |
 | `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
 | `runs/` | lokale Trainingsausgaben der **laufenden** Trainings; wird nicht versioniert |
+| `tests/` | Ergebnisse von `test_bots.py` (Tabelle `ergebnis.md` und Videos); wird nicht versioniert |
 | `runs_archiv/` | Trainingsordner gestoppter Läufe (Checkpoints, Replay-Buffer, TensorBoard-Logs), damit `runs/` und TensorBoard nur die aktuellen zeigen; wird nicht versioniert. Weiter auswerten z. B. mit `python evaluate.py runs_archiv/sac_v3d` oder `tensorboard --logdir runs_archiv` |
 | `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (wird von `train.py` nachgeführt) |
 | `archiv/` | archivierte Videos und Modelle abgeschlossener Läufe (`sac_v1`, `sac_v2`, `sac_v3`, `sac_v3a`, `sac_v3c`, `sac_v3d`, `sac_v3g`), jeweils mit `GEWICHTE.md`; Übersicht in `EXPERIMENTE.md` |
@@ -243,7 +246,8 @@ wird beim Laden ergänzt, `humanoid.xml` bleibt unverändert.
 | `rough` | verstreute kleine Platten, 1–5 cm hoch |
 | `slope` | ab 2 m eine Rampe mit 8° Steigung, danach Plateau |
 | `stairs` | ab 2 m 12 Stufen à 8 cm, danach Plateau |
-| `ice` | rutschiger Boden (Reibung 0.25 statt 0.9) |
+| `ice` | rutschiger Boden (Reibung 0.25 statt 0.9; seit 18.11.2026 wirksam, vorher galt die Fuss-Reibung) |
+| `parcours` | Test-Parcours, ca. 45 m: Steine (2–6 m), drei Querbalken 4/7/10 cm (7–10 m), 8 Stufen à 6 cm hoch, Plateau, 8 Stufen runter (12–20,4 m), Rampe 8° (22–27 m), Ziel-Plateau |
 
 Beobachtung und Aktionen sind in allen Szenen gleich. Die Höhe des Torsos wird
 über dem Boden direkt darunter gemessen, nicht über z = 0. Darum lassen sich
@@ -267,6 +271,28 @@ mjpython watch.py runs/sac_flat --scene slope
 ```
 
 `watch.py` und `evaluate.py` verwenden ohne `--scene` die Szene des Trainingslaufs.
+
+### Alle Bots testen (zweite Session, trainiert nichts)
+
+`test_bots.py` nimmt den aktuellen Stand (`latest_model.zip`) aller Bots in `runs/` und
+lässt jeden in jeder Szene 5-mal laufen (max. 30 s, deterministisch). Das Training läuft
+dabei ungestört weiter, es werden nur Modelle gelesen. Dauer ca. 3 min für 3 Bots.
+
+```bash
+cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate
+python test_bots.py --video                       # alle Bots, alle Szenen, mit Videos
+python test_bots.py --scenes parcours --video     # nur der Parcours
+python test_bots.py --every 60                    # stündlich wiederholen
+mjpython watch.py runs/sac_v3e --scene parcours --seconds 45   # einem Bot live zuschauen
+mjpython race.py                                  # alle Bots gleichzeitig im Parcours (Rennen)
+```
+
+Ergebnis: Tabelle (ohne Sturz, Ø Distanz, Tempo, im Parcours der erreichte Abschnitt)
+im Terminal und in `tests/<datum_zeit>/ergebnis.md`, Videos daneben.
+
+Die Bots sind **blind**: Sie spüren nur ihren Körper, sehen das Gelände aber nicht.
+Ohne Feintuning in der jeweiligen Szene (`--init-from`) scheitern sie deshalb meist am
+ersten Hindernis.
 
 ## Agent und Umgebung
 
@@ -386,6 +412,8 @@ Damit war Stehenbleiben fast so attraktiv wie Laufen.
 - [x] Robustes Fortsetzen nach Abbruch, inkl. SAC-Replay-Buffer
 - [x] Fortschritts-Videos alle 200'000 Schritte
 - [x] Szenen (rough, slope, stairs, ice) und Feintuning mit `--init-from`
+- [x] Test-Parcours und `test_bots.py` (alle Bots in allen Szenen testen)
+- [ ] Feintuning des besten Bots auf Gelände (`--scene rough`/`parcours` mit `--init-from`)
 - [ ] Langes Training auf dem Mac
 - [x] Reward v2: menschenähnliches Gehen statt Rennen (v1-Lauf archiviert)
 - [x] Reward v2.1: Kappung entfernt, nachdem er mit v2.0 nur stand

@@ -11,6 +11,7 @@ so sieht man ihn Schritt für Schritt besser laufen.
     mjpython watch.py runs/sac_v1 --model best     # nur das beste Modell anschauen
     mjpython watch.py --random                     # Zufallsbewegungen (vor dem Training)
     mjpython watch.py runs/sac_v1 --scene stairs   # flach trainiertes Modell auf der Treppe testen
+    mjpython watch.py runs/sac_v1 --scene parcours --seconds 45   # Hindernis-Parcours (braucht mehr Zeit)
 """
 
 import argparse
@@ -64,14 +65,15 @@ def main():
     p.add_argument("--random", action="store_true")
     p.add_argument("--speed", type=float, default=1.0, help="1 = Echtzeit, 2 = doppelt so schnell")
     p.add_argument("--scene", choices=SCENES, default=None, help="Gelände (Standard: das des Trainingslaufs)")
+    p.add_argument("--seconds", type=float, default=20.0, help="max. Dauer eines Versuchs (Training: 20 s)")
     args = p.parse_args()
     if not args.random and not args.run:
         p.error("Bitte Lauf-Ordner angeben (z.B. runs/sac_v1) oder --random")
 
     scene = run_scene(args.run, args.scene)
     print(f"Szene: {scene}")
-    env = gym.wrappers.TimeLimit(RoboWalkerEnv(scene=scene, **reward_from_run(args.run)), max_episode_steps=1000)
-    base = env.unwrapped
+    base = RoboWalkerEnv(scene=scene, **reward_from_run(args.run))
+    env = gym.wrappers.TimeLimit(base, max_episode_steps=int(round(args.seconds / base.dt)))
     viewer = LiveViewer(base.model, base.data)
 
     model = vecnorm = None
