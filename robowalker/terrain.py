@@ -2,25 +2,26 @@
 Zufallsgelände für die Szene "terrain": bei JEDER Episode neu erzeugt, damit der Bot keine Strecke
 auswendig lernen kann, sondern allgemein auf Gelände gehen lernt.
 
-Das Gelände ist ein MuJoCo-Höhenfeld (heightfield) von x = -5 bis 45 m und y = -3 bis 3 m in 5-cm-Rastern.
+Das Gelände ist ein MuJoCo-Höhenfeld (heightfield) von x = -5 bis 45 m und y = -8 bis 8 m in 5-cm-Rastern.
 Vor jeder Episode wird es mit dem Zufallsgenerator der Umgebung neu berechnet (gleicher Seed = gleiches
 Gelände, wichtig für Tests und Rennen). Nach einem flachen Start (bis x = 2 m) folgen zufällig
 aneinandergereihte Abschnitte:
 
     flat     eben, 1–3 m
-    rough    Steine/Platten, bis 1–6 cm hoch
-    slope    Rampe hoch oder runter, 2–15°
-    stairs   3–8 Stufen hoch oder runter, 2–15 cm hoch, 30–45 cm tief
-    bar      Querbalken, 2–12 cm hoch
+    rough    Steine/Platten, bis 6 cm hoch
+    slope    Rampe hoch oder runter, bis 15°
+    stairs   3–8 Stufen hoch oder runter, bis 15 cm hoch, 30–45 cm tief
+    bar      Querbalken, bis 12 cm hoch
 
-Die Schwierigkeit `level` (0 = fast flach, 1 = schwer) skaliert Höhen und Steigungen. Im Training steigt
+Die Schwierigkeit `level` (0 = ganz flach, 1 = schwer) skaliert alle Höhen und Steigungen linear
+(bei 1: Steine bis 6 cm, Rampen bis 15°, Stufen bis 15 cm, Balken bis 12 cm). Im Training steigt
 sie automatisch, sobald der Bot weit genug kommt (Lehrplan / Curriculum, siehe RoboWalkerEnv).
 """
 
 import numpy as np
 
 X0, X1 = -5.0, 45.0          # Ausdehnung in x (m)
-HALF_Y = 3.0                 # halbe Breite (m)
+HALF_Y = 8.0                 # halbe Breite (m); breit genug, dass seitliches Abdriften nicht über den Rand führt
 RES = 0.05                   # Rastergrösse (m)
 NCOL = int(round((X1 - X0) / RES)) + 1
 NROW = int(round(2 * HALF_Y / RES)) + 1
@@ -55,7 +56,7 @@ def generate(rng: np.random.Generator, level: float) -> np.ndarray:
             length = rng.uniform(2.0, 4.0)
             c = cols(x, x + length)
             h[:, c] = base
-            amp = 0.01 + 0.05 * d
+            amp = 0.06 * d
             cell = 0.25  # Steine ca. 25 cm gross
             nx, ny = int(np.ceil(length / cell)) + 1, int(np.ceil(2 * HALF_Y / cell)) + 1
             stones = rng.uniform(0, amp, (ny, nx)) * (rng.random((ny, nx)) < 0.6)
@@ -64,7 +65,7 @@ def generate(rng: np.random.Generator, level: float) -> np.ndarray:
             h[:, c] += stones[iy][:, ix]
         elif kind == "slope":
             length = rng.uniform(2.0, 4.0)
-            angle = np.radians(rng.uniform(0.5, 1.0) * (2 + 13 * d))
+            angle = np.radians(rng.uniform(0.5, 1.0) * 15 * d)
             if abs(base + sign * np.tan(angle) * length) > 0.8 * Z_RANGE:
                 sign = -sign
             c = cols(x, x + length)
@@ -72,7 +73,7 @@ def generate(rng: np.random.Generator, level: float) -> np.ndarray:
             base += sign * np.tan(angle) * length
         elif kind == "stairs":
             n = int(rng.integers(3, 9))
-            step = rng.uniform(0.5, 1.0) * (0.02 + 0.13 * d)
+            step = rng.uniform(0.5, 1.0) * 0.15 * d
             depth = rng.uniform(0.30, 0.45)
             if abs(base + sign * n * step) > 0.8 * Z_RANGE:
                 sign = -sign
@@ -82,7 +83,7 @@ def generate(rng: np.random.Generator, level: float) -> np.ndarray:
             length = n * depth
         else:  # bar
             width = rng.uniform(0.10, 0.20)
-            bar_h = rng.uniform(0.5, 1.0) * (0.02 + 0.10 * d)
+            bar_h = rng.uniform(0.5, 1.0) * 0.12 * d
             h[:, cols(x, x + 1.0)] = base
             h[:, cols(x + 0.4, x + 0.4 + width)] = base + bar_h
             length = 1.0

@@ -347,6 +347,37 @@ caffeinate -i python train.py --name sac_v4a --scene terrain --init-from runs/sa
 caffeinate -i python train.py --name sac_v4b --scene terrain --init-from runs/sac_v3f/best_model.zip --steps 1000000000 --reward w_upright=2,w_healthy=2,height_scan=1 --note "Runde 4: Gelände + Höhenkarte, ab v3f best (Knie)"
 ```
 
+### Fehlstart 18.11.2026 16:02 und Korrekturen
+
+Die ersten Starts von `sac_v4a` und `sac_v4b` verloren ihr Können sofort: Ab Schritt 10'000 fielen
+beide nach ca. 0,9 s (Ø 0,1–0,4 m pro Episode). Drei Ursachen, mit Probeläufen (je 40'000–150'000
+Schritte ab v3e 37,2 Mio.) gefunden und behoben:
+
+| Ursache | Wirkung | Korrektur |
+|---|---|---|
+| SAC macht in den ersten 10'000 Schritten **Zufallsaktionen** (Aufwärmphase) | Replay-Buffer enthält nur Stürze, die ersten Lernschritte zerstören das Gehen | Aufwärmen mit der **übernommenen Policy** (20'000 Schritte) |
+| Volle Lernrate, Actor lernt sofort mit, Erkundungsstärke steigt von 0,11 auf 0,24 | Critic passt noch nicht (Fehler 300–1400 statt ca. 150), Actor folgt ihm in die falsche Richtung | Actor die ersten **50'000** Schritte eingefroren, Lernrate **1e-4**, Erkundungsstärke **fest** |
+| Lehrplan-Stufe 0 war nicht flach (1 cm Steine, 2 cm Stufen, 2° Rampen); Geländestreifen nur 6 m breit | Stelzengang fällt schon bei Stufe 0; seitliches Abdriften (ca. 3 m in 20 s) führte über den Rand | Stufe 0 = **ganz flach**, Schritte ±0,02 statt ±0,05, Streifen **16 m** breit |
+
+Ergebnis der Probeläufe (deterministisch, 4 Versuche à 20 s, auf flachem Boden):
+
+| Probe | ohne Sturz | Tempo |
+|---|---|---|
+| Original v3e 37,2 Mio. | 100 % | 1,44 m/s |
+| `sac_v4a` Fehlstart (Zufalls-Aufwärmen), im Training | – | Ø 0,4 m pro Episode |
+| nur Aufwärmen mit Policy, volle Lernrate, Zufallsgelände, 40'000 Schritte | 25 % | 1,34 m/s |
+| geschützt, flacher Boden, 100'000 Schritte | **100 %** | 1,40 m/s |
+| geschützt, Zufallsgelände mit flacher Stufe 0 (Streifen noch 6 m breit), 150'000 Schritte | **100 %** | 1,36 m/s |
+
+Die Schutzmassnahmen sind jetzt Standard bei `--init-from` (`--warmup-steps 20000 --actor-warmup 50000
+--finetune-lr 1e-4`, Erkundung fest; `--free-ent` gibt sie frei). Die Startbefehle oben bleiben gleich,
+die alten Ordner `runs/sac_v4a` und `runs/sac_v4b` müssen vor dem Neustart entfernt werden.
+
+**Learning 8:** Feintuning ist empfindlich. Ein guter Bot ist in wenigen tausend Schritten
+verdorben, wenn er mit Zufallsdaten, voller Lernrate oder zu schwerem Einstieg weiterlernt.
+Darum: Aufwärmen mit der eigenen Policy, zuerst nur den Critic anpassen, vorsichtige Lernrate und
+ein Lehrplan, der genau dort beginnt, wo der Bot schon sicher ist.
+
 Auswertung: `terrain/level` im TensorBoard, `python test_bots.py --scenes terrain parcours flat`
 und `mjpython race.py --scene parcours`. Erfolg = Parcours-Ziel erreicht, flach weiterhin
 1,3 m/s ohne Sturz, Knie-Umfang deutlich grösser als bisher.
@@ -380,3 +411,5 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 14.11.2026 16:19 | `sac_v3e` | w_forward=5, w_upright=2 | flat | - | Runde 2: wie v3b, Vorwaerts-Belohnung 5 statt 3 | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
 | 17.11.2026 00:02 | `sac_v3g` | w_healthy=2, w_upright=2, w_knee=1 | flat | - | Runde 3: Hybrid + Knie-Belohnung im Schwung | [archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md](archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md) |
 | 17.11.2026 00:02 | `sac_v3f` | w_healthy=2, w_upright=2 | flat | - | Runde 3: Hybrid v3b/v3d, Steh-Bonus 2.0 | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
+| 18.11.2026 16:02 | `sac_v4a` | w_forward=5, w_upright=2, height_scan=1 | terrain | model_37200000_steps.zip | Runde 4: Gelände + Höhenkarte, ab v3e 37,2 Mio. | [runs/sac_v4a/GEWICHTE.md](runs/sac_v4a/GEWICHTE.md) |
+| 18.11.2026 16:02 | `sac_v4b` | w_healthy=2, w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4: Gelände + Höhenkarte, ab v3f best (Knie) | [runs/sac_v4b/GEWICHTE.md](runs/sac_v4b/GEWICHTE.md) |

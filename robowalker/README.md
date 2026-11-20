@@ -41,6 +41,8 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `train.py` | SAC- oder PPO-Training, Evaluation, Checkpoints und TensorBoard-Logs |
 | `evaluate.py` | Policy testen, Video rendern und `rollout.npz` exportieren |
 | `watch.py` | Live-Fenster: zeigt laufend den aktuellen Trainingsstand in Echtzeit |
+| `bench.py` | Leistungstest: Trainingstempo dieses Rechners (CPU, parallel, GPU, MJX), Ergebnisse nach `bench_results/` und Vergleich mit `--compare` |
+| `ANLEITUNG_PC.md` | zweiten Rechner (Windows-PC, WSL2 mit NVIDIA) einrichten und mit dem Mac vergleichen |
 | `race.py` | Rennen: alle laufenden Bots gleichzeitig in einem Live-Fenster, je eigene Bahn und Farbe (trainiert nichts) |
 | `test_bots.py` | alle laufenden Bots in allen Szenen testen (trainiert nichts), Tabelle und Videos nach `tests/` |
 | `live_view.py` | MuJoCo-Live-Fenster, von `train.py --live` und `watch.py` verwendet |
@@ -268,6 +270,11 @@ python train.py --scene stairs --init-from runs/sac_flat --name sac_stairs   # 2
 bis 1,2 m voraus). Startet man so mit `--init-from` von einem Bot ohne Höhenkarte, wird dessen
 Netz automatisch um die neuen Eingänge erweitert (Gewichte 0, Verhalten anfangs identisch).
 Beispiel Gelände-Training: Abschnitt „Runde 4“ in `EXPERIMENTE.md`.
+
+**Feintuning ist geschützt** (Standard bei `--init-from`, SAC): Die ersten 20'000 Schritte sammelt
+der übernommene Bot selbst Erfahrung (statt Zufallsaktionen), die ersten 50'000 Schritte lernt nur
+der Critic, die Lernrate ist 1e-4 und die Erkundungsstärke bleibt fest. Ohne das verlernte der Bot
+das Gehen innert weniger tausend Schritte (siehe `EXPERIMENTE.md`, Runde 4, Fehlstart).
 
 `--init-from` übernimmt die Gewichte (bei PPO auch die Normalisierung), beginnt
 aber mit eigenem Ordner, Schrittzähler 0 und leerem Replay-Buffer. Der

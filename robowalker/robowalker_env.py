@@ -46,8 +46,8 @@ Belohnung pro Schritt (Reward v2.1, Standardgewichte in Klammern)
 Szenen (scenes.py): flat, rough, slope, stairs, ice, parcours, terrain – gleicher Roboter, anderes Gelände.
     Beobachtung und Aktionen sind überall gleich -> Gewichte übertragbar.
     terrain: bei JEDER Episode neues Zufallsgelände (terrain.py). Schwierigkeit terrain_level:
-             None = Lehrplan (startet bei 0; kommt der Bot weiter als 60 % der Zieldistanz,
-             +0,05, schafft er weniger als 25 %, -0,05), oder fester Wert 0..1 (Tests, Videos, Eval).
+             None = Lehrplan (startet bei 0 = ganz flach; kommt der Bot weiter als 60 % der Zieldistanz,
+             +0,02, schafft er weniger als 25 %, -0,02), oder fester Wert 0..1 (Tests, Videos, Eval).
 
 Episodenende
     terminated: Torso-Höhe über Boden ausserhalb [min_height, max_height] oder Torso mehr als
@@ -201,9 +201,9 @@ class RoboWalkerEnv(gym.Env):
         if not self.terrain_fixed and self._episodes > 0:
             goal = self.v_target * 20.0          # Distanz bei Zieltempo in 20 s
             if self._last_x > 0.6 * goal:
-                self.terrain_level = min(1.0, self.terrain_level + 0.05)
+                self.terrain_level = min(1.0, self.terrain_level + 0.02)
             elif self._last_x < 0.25 * goal:
-                self.terrain_level = max(0.0, self.terrain_level - 0.05)
+                self.terrain_level = max(0.0, self.terrain_level - 0.02)
         h = terrain.generate(self.np_random, self.terrain_level)
         adr = self.model.hfield_adr[self._hfield_id]
         self.model.hfield_data[adr:adr + h.size] = terrain.to_hfield(h)

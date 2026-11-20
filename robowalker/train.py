@@ -287,6 +287,42 @@ def load_expanded(algo_cls, src, env, run_dir, seed, device):
     return model, True
 
 
+class PolicyWarmupSAC(SAC):
+    """SAC, der auch in der Aufwärmphase die Policy fragt statt Zufallsaktionen zu nehmen."""
+
+    def _sample_action(self, learning_starts, *args, **kwargs):
+        return super()._sample_action(0, *args, **kwargs)
+
+
+def protect_pretrained(model, actor_warmup, lr=None, learning_starts=None, fixed_ent=False):
+    """Feintuning (--init-from, SAC): das übernommene Können nicht gleich zu Beginn zerstören.
+
+    1. Aufwärmphase (learning_starts) mit der ÜBERNOMMENEN Policy statt mit Zufallsaktionen. Sonst
+       enthält der leere Replay-Buffer anfangs nur Stürze, und die ersten Lernschritte machen aus einem
+       gehenden Bot innert weniger tausend Schritte einen, der sofort fällt (so passiert am 18.11. bei
+       sac_v4a/sac_v4b: ab Schritt 10'000 nur noch ca. 0,9 s pro Episode).
+    2. Actor (und Entropie-Gewicht) bleiben die ersten `actor_warmup` Schritte eingefroren: nur der
+       Critic lernt, damit er sich zuerst an neue Szene und neue Eingänge (Höhenkarte) anpasst.
+    """
+    model.__class__ = PolicyWarmupSAC  # Aufwärmen mit der Policy (Klasse wird nicht mitgespeichert)
+
+    def freeze(opt):
+        step = opt.step
+        opt.step = lambda *a, **k: step(*a, **k) if model.num_timesteps >= actor_warmup else None
+
+    freeze(model.actor.optimizer)
+    if getattr(model, "ent_coef_optimizer", None) is not None:
+        if fixed_ent:  # Erkundungsstärke bleibt beim übernommenen Wert
+            model.ent_coef_optimizer.step = lambda *a, **k: None
+        else:
+            freeze(model.ent_coef_optimizer)
+    if lr:  # kleinere Lernrate: vorsichtig anpassen statt neu lernen
+        model.learning_rate = lr
+        model._setup_lr_schedule()
+    if learning_starts is not None:
+        model.learning_starts = learning_starts
+
+
 def newest_saved_state(run_dir):
     """Neuesten gespeicherten Stand finden: final_model, latest_model oder letzter Checkpoint.
 
@@ -433,6 +469,14 @@ def main():
     p.add_argument("--init-from", default=None,
                    help="neuer Lauf, startet mit den Gewichten aus diesem runs/<name>-Ordner (neuester Stand) "
                         "oder einer bestimmten .zip, z. B. runs/<name>/checkpoints/model_37200000_steps.zip")
+    p.add_argument("--actor-warmup", type=int, default=50_000,
+                   help="nur --init-from (SAC): so viele Schritte lernt zuerst nur der Critic, der Actor bleibt eingefroren")
+    p.add_argument("--finetune-lr", type=float, default=1e-4,
+                   help="nur --init-from: Lernrate fürs Feintuning (Training von Grund auf: 3e-4)")
+    p.add_argument("--warmup-steps", type=int, default=20_000,
+                   help="nur --init-from: so viele Schritte zuerst sammeln (mit der Policy), bevor gelernt wird")
+    p.add_argument("--free-ent", action="store_true",
+                   help="nur --init-from (SAC): Erkundungsstärke (ent_coef) wieder frei anpassen statt festhalten")
     p.add_argument("--live", action="store_true", help="Training live im MuJoCo-Fenster zeigen (macOS: mjpython)")
     p.add_argument("--live-speed", type=float, default=0.0, help="0 = max. Tempo, 1 = Echtzeit")
     p.add_argument("--video-every", type=int, default=200_000, help="alle N Schritte ein Video nach runs/<name>/videos/")
@@ -511,6 +555,11 @@ def main():
             env = VecNormalize.load(vn, env.venv)  # Normalisierung weiterverwenden und weiter anpassen
             env.training = True
         model, expanded = load_expanded(algo_cls, src, env, run_dir, args.seed, args.device)
+        if args.algo == "sac":
+            protect_pretrained(model, args.actor_warmup, args.finetune_lr, args.warmup_steps, not args.free_ent)
+            print(f"Feintuning geschützt: Aufwärmen {args.warmup_steps} Schritte mit der übernommenen Policy, "
+                  f"Actor die ersten {args.actor_warmup} Schritte eingefroren, Lernrate {args.finetune_lr:g}, "
+                  f"Erkundung {'frei' if args.free_ent else 'fest'}")
         print(f"Starte mit Gewichten aus {os.path.relpath(src, HERE)} in Szene '{args.scene}'"
               + (f" – Netz erweitert auf {env.observation_space.shape[0]} Eingänge (neue Gewichte = 0)" if expanded else ""))
     else:
