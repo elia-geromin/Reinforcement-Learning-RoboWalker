@@ -127,6 +127,22 @@ def safe_replace(tmp, dst, tries=20, wait=0.5):
     return False
 
 
+def restore_eval_history(eval_cb, run_dir):
+    """--resume: bisherige Auswertungen und Bestwert übernehmen. Sonst überschreibt EvalCallback
+    eval/evaluations.npz mit nur den neuen Werten, und die erste Auswertung gilt immer als neuer Bestwert
+    (best_model.zip würde durch ein evtl. schlechteres Modell ersetzt)."""
+    path = os.path.join(run_dir, "eval", "evaluations.npz")
+    if not os.path.exists(path):
+        return
+    with np.load(path) as d:
+        eval_cb.evaluations_timesteps = list(d["timesteps"])
+        eval_cb.evaluations_results = [list(r) for r in d["results"]]
+        eval_cb.evaluations_length = [list(r) for r in d["ep_lengths"]]
+    if eval_cb.evaluations_results:
+        eval_cb.best_mean_reward = float(max(np.mean(r) for r in eval_cb.evaluations_results))
+        print(f"Auswertungen übernommen: {len(eval_cb.evaluations_results)}, Bestwert {eval_cb.best_mean_reward:.1f}")
+
+
 class SaveLatest(BaseCallback):
     """Speichert regelmässig latest_model.zip (+ Normalisierung) – dafür schaut watch.py live zu."""
 
@@ -380,7 +396,7 @@ def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=Non
     vec_cls = SubprocVecEnv if (n_envs > 1 and not live) else DummyVecEnv  # live: Env im Hauptprozess
     env = make_vec_env(
         make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_cls, env_kwargs={"scene": scene, **(reward or {})},
-        monitor_dir=monitor_dir, monitor_kwargs={"info_keywords": ("x_position",)},
+        monitor_dir=monitor_dir, monitor_kwargs={"info_keywords": ("x_position",), "override_existing": False},  # --resume: anhängen
     )
     eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000,
                             env_kwargs={"scene": scene, **(reward or {}), **terrain_fixed(scene)})
@@ -524,6 +540,9 @@ def main():
         # laufenden Versuch.
         reward = cfg.get("reward_weights") or cfg.get("reward", {})
         args.note = args.note or cfg.get("note", "")
+        for k in ("actor_warmup", "finetune_lr", "warmup_steps", "free_ent"):
+            if k in cfg:
+                setattr(args, k, cfg[k])
     else:
         if args.init_from:
             args.init_from = os.path.abspath(args.init_from)
@@ -554,15 +573,27 @@ def main():
         if args.algo == "ppo" and vn is not None and os.path.exists(vn):
             env = VecNormalize.load(vn, env.venv)
         model = algo_cls.load(last, env=env, device=args.device)
+        model.tensorboard_log = os.path.join(run_dir, "tb")  # gespeicherter Pfad kann von einem anderen Rechner stammen
         print(f"Fortsetzen ab {os.path.relpath(last, run_dir)} ({model.num_timesteps:,} Schritte)")
         if args.algo == "sac":
             rb = os.path.join(run_dir, REPLAY_BUFFER)
             if os.path.exists(rb):
                 print(f"Replay-Buffer geladen ({load_replay_buffer(model, rb):,} Erfahrungen)")
             else:
-                # Ohne gespeicherte Erfahrungen erst wieder sammeln, statt mit fast leerem Puffer zu lernen.
-                model.learning_starts = model.num_timesteps + 10_000
-                print("Kein Replay-Buffer gefunden – sammle zuerst 10'000 neue Erfahrungen")
+                # Ohne gespeicherte Erfahrungen erst wieder sammeln, statt mit fast leerem Puffer zu lernen –
+                # und zwar mit der eigenen Policy: Zufallsaktionen füllen den Puffer nur mit Stürzen und
+                # verderben den Bot (Fehlstart 18.11.). Z. B. wenn ein Lauf ohne Replay-Buffer von einem
+                # anderen Rechner kommt (runs/ in Git enthält keinen Replay-Buffer).
+                model.learning_starts = model.num_timesteps + 50_000
+                model.__class__ = PolicyWarmupSAC
+                print("Kein Replay-Buffer gefunden – sammle zuerst 50'000 neue Erfahrungen mit der eigenen Policy")
+            if cfg.get("init_from") and "free_ent" in cfg:
+                # Feintuning-Schutz gilt weiter: Erkundungsstärke fest (wird nicht mitgespeichert) und Actor
+                # eingefroren, falls der Lauf noch in seiner Critic-Phase war.
+                protect_pretrained(model, cfg.get("actor_warmup", 0), fixed_ent=not cfg["free_ent"])
+                print(f"Feintuning-Schutz weiter aktiv: Erkundung {'frei' if cfg['free_ent'] else 'fest'}"
+                      + (f", Actor eingefroren bis {cfg['actor_warmup']:,} Schritte"
+                         if model.num_timesteps < cfg.get("actor_warmup", 0) else ""))
     elif args.init_from:
         # Gleicher Roboter -> gleiche Beobachtung/Aktionen -> Gewichte passen direkt.
         # Neuer Lauf: eigener Ordner, Schrittzähler ab 0, leerer Replay-Buffer (Erfahrungen der alten Szene
@@ -590,10 +621,12 @@ def main():
         *([] if args.no_video else [ProgressVideo(run_dir, every=args.video_every, scene=args.scene, reward=full)]),
         CheckpointCallback(save_freq=max(200_000 // n_envs, 1), save_path=os.path.join(run_dir, "checkpoints"),
                            name_prefix="model", save_vecnormalize=True),
-        EvalCallback(eval_env, n_eval_episodes=5, eval_freq=eval_every, deterministic=True,
+        (eval_cb := EvalCallback(eval_env, n_eval_episodes=5, eval_freq=eval_every, deterministic=True,
                      best_model_save_path=run_dir, log_path=os.path.join(run_dir, "eval"),
-                     callback_on_new_best=SaveVecNormalizeOnBest(os.path.join(run_dir, "best_vecnormalize.pkl"))),
+                     callback_on_new_best=SaveVecNormalizeOnBest(os.path.join(run_dir, "best_vecnormalize.pkl")))),
     ])
+    if args.resume:
+        restore_eval_history(eval_cb, run_dir)
 
     if reward:
         print("Reward-Variante: " + ", ".join(f"{k}={v:g}" for k, v in reward.items()))
