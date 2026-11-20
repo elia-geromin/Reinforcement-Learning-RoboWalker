@@ -121,7 +121,7 @@ def test_once(runs, scenes, which, episodes, seconds, video, level=0.5):
                    f"| {far:.1f} m | {reached} |")
             print(row, flush=True)
             lines.append(row)
-    with open(os.path.join(out_dir, "ergebnis.md"), "w") as f:
+    with open(os.path.join(out_dir, "ergebnis.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print(f"\nGespeichert: {out_dir}/ergebnis.md" + ("  (+ Videos)" if video else ""))
 

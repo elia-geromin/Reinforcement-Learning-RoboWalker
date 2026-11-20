@@ -413,3 +413,5 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 17.11.2026 00:02 | `sac_v3f` | w_healthy=2, w_upright=2 | flat | - | Runde 3: Hybrid v3b/v3d, Steh-Bonus 2.0 | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
 | 18.11.2026 16:02 | `sac_v4a` | w_forward=5, w_upright=2, height_scan=1 | terrain | model_37200000_steps.zip | Runde 4: Gelände + Höhenkarte, ab v3e 37,2 Mio. | [runs/sac_v4a/GEWICHTE.md](runs/sac_v4a/GEWICHTE.md) |
 | 18.11.2026 16:02 | `sac_v4b` | w_healthy=2, w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4: Gelände + Höhenkarte, ab v3f best (Knie) | [runs/sac_v4b/GEWICHTE.md](runs/sac_v4b/GEWICHTE.md) |
+| 20.11.2026 20:48 | `sac_v4c` | w_healthy=2, w_upright=2, w_knee=1, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3g best (Knie-Belohnung) | [runs/sac_v4c/GEWICHTE.md](runs/sac_v4c/GEWICHTE.md) |
+| 20.11.2026 20:49 | `sac_v4d` | w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3b best | [runs/sac_v4d/GEWICHTE.md](runs/sac_v4d/GEWICHTE.md) |

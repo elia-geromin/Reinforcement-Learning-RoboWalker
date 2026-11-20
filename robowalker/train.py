@@ -113,6 +113,20 @@ class LiveViewCallback(BaseCallback):
             self.viewer.close()
 
 
+def safe_replace(tmp, dst, tries=20, wait=0.5):
+    """os.replace mit Wiederholen. Unter Windows schlägt das Ersetzen fehl, solange ein anderer
+    Prozess die Zieldatei offen hat (watch.py/race.py beim Laden, Virenscanner). Dann kurz warten
+    und nochmals versuchen; klappt es gar nicht, dieses eine Speichern auslassen statt abzustürzen."""
+    for i in range(tries):
+        try:
+            os.replace(tmp, dst)
+            return True
+        except PermissionError:
+            time.sleep(wait)
+    print(f"Warnung: {os.path.basename(dst)} ist gesperrt, Speichern diesmal übersprungen")
+    return False
+
+
 class SaveLatest(BaseCallback):
     """Speichert regelmässig latest_model.zip (+ Normalisierung) – dafür schaut watch.py live zu."""
 
@@ -124,7 +138,7 @@ class SaveLatest(BaseCallback):
         if self.n_calls % self.every == 0:
             tmp = os.path.join(self.run_dir, "latest_model_tmp.zip")
             self.model.save(tmp)  # erst fertig schreiben, dann umbenennen -> watch.py liest nie halbe Dateien
-            os.replace(tmp, os.path.join(self.run_dir, "latest_model.zip"))
+            safe_replace(tmp, os.path.join(self.run_dir, "latest_model.zip"))
             vn = self.model.get_vec_normalize_env()
             if vn is not None:
                 vn.save(os.path.join(self.run_dir, "latest_vecnormalize.pkl"))
@@ -201,7 +215,7 @@ def save_replay_buffer(model, run_dir):
     data = {f: getattr(rb, f)[:n] for f in _RB_FIELDS}
     tmp = os.path.join(run_dir, "replay_buffer_tmp.npz")
     np.savez(tmp, pos=rb.pos, full=rb.full, **data)
-    os.replace(tmp, os.path.join(run_dir, REPLAY_BUFFER))
+    safe_replace(tmp, os.path.join(run_dir, REPLAY_BUFFER))
 
 
 def load_replay_buffer(model, path):
@@ -434,7 +448,7 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 _(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
 """
-    open(path, "w").write(text)
+    open(path, "w", encoding="utf-8").write(text)
 
 
 EXPERIMENTS_MD = os.path.join(HERE, "EXPERIMENTE.md")
@@ -447,10 +461,10 @@ def log_experiment(run_dir, args, reward):
     if name.startswith(("_", "test")) or not os.path.exists(EXPERIMENTS_MD):
         return
     changed = ", ".join(f"{k}={v:g}" for k, v in reward.items()) or "Standard v2.1"
-    rel = os.path.relpath(os.path.join(run_dir, "GEWICHTE.md"), HERE)
+    rel = os.path.relpath(os.path.join(run_dir, "GEWICHTE.md"), HERE).replace(os.sep, "/")
     row = (f"| {time.strftime('%d.%m.%Y %H:%M')} | `{name}` | {changed} | {args.scene} | "
            f"{os.path.basename(args.init_from) if args.init_from else '-'} | {args.note or '-'} | [{rel}]({rel}) |\n")
-    with open(EXPERIMENTS_MD, "a") as f:
+    with open(EXPERIMENTS_MD, "a", encoding="utf-8") as f:
         f.write(row)
 
 
@@ -516,6 +530,9 @@ def main():
             args.algo = json.load(open(os.path.join(init_source(args.init_from)[2], "config.json")))["algo"]
         name = args.name or f"{args.algo}_{time.strftime('%Y%m%d_%H%M%S')}"
         run_dir = os.path.join(HERE, "runs", name)
+        if os.path.exists(os.path.join(run_dir, "config.json")):
+            p.error(f"runs/{name} gibt es schon (oder er läuft gerade). Fortsetzen mit --resume runs/{name}, "
+                    f"neu starten erst nach Löschen des Ordners, sonst einen anderen --name wählen")
     args.scene = args.scene or "flat"
     n_envs = args.n_envs or (1 if args.algo == "sac" else 8)
     os.makedirs(run_dir, exist_ok=True)

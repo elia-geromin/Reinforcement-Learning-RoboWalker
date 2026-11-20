@@ -205,7 +205,7 @@ def compare():
     rows = ["| Rechner | CPU | Kerne | Physik flach /s | Physik Gelände /s | SAC 1 Lauf | bester Parallel-Wert | SAC GPU | MJX (GPU) | MJX Gelände |",
             "|---|---|---|---|---|---|---|---|---|---|"]
     for f in files:
-        r = json.load(open(f))
+        r = json.load(open(f, encoding="utf-8"))
         i = r["info"]
         sac1 = r.get("sac_cpu")
         par = r.get("parallel") or {}
@@ -227,7 +227,7 @@ def compare():
             "Zum Vergleich: ein Trainingslauf braucht für gutes Gehen auf flachem Boden ca. 10–20 Mio. Schritte.\n\n"
             + "\n".join(rows) + "\n")
     print(text)
-    open(os.path.join(RESULTS, "VERGLEICH.md"), "w").write(text)
+    open(os.path.join(RESULTS, "VERGLEICH.md"), "w", encoding="utf-8").write(text)
     print(f"Gespeichert: {os.path.join(RESULTS, 'VERGLEICH.md')}")
 
 
@@ -298,7 +298,7 @@ def main():
     if not args.no_save:
         os.makedirs(RESULTS, exist_ok=True)
         path = os.path.join(RESULTS, f"{label}{'_quick' if q else ''}.json")
-        json.dump(res, open(path, "w"), indent=2, ensure_ascii=False)
+        json.dump(res, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
         print(f"\nGespeichert: {path}\nVergleichen: python bench.py --compare")
 
 
