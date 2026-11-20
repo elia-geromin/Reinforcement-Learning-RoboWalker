@@ -45,6 +45,7 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `ANLEITUNG_PC.md` | zweiten Rechner (Windows-PC, WSL2 mit NVIDIA) einrichten und mit dem Mac vergleichen |
 | `race.py` | Rennen: alle laufenden Bots gleichzeitig in einem Live-Fenster, je eigene Bahn und Farbe (trainiert nichts) |
 | `test_bots.py` | alle laufenden Bots in allen Szenen testen (trainiert nichts), Tabelle und Videos nach `tests/` |
+| `allround.py` | Allrounder-Test: 10 Prüfungen (Szenen, Gelände, Eis, Stösse), Gesamtnote 0–100 pro Bot |
 | `live_view.py` | MuJoCo-Live-Fenster, von `train.py --live` und `watch.py` verwendet |
 | `plot_training.py` | Lernkurven aus den Monitor-CSV-Dateien zeichnen |
 | `build_humanoid_blender.py` | Humanoid aus `humanoid.xml` in Blender aufbauen |
@@ -271,10 +272,16 @@ bis 1,2 m voraus). Startet man so mit `--init-from` von einem Bot ohne Höhenkar
 Netz automatisch um die neuen Eingänge erweitert (Gewichte 0, Verhalten anfangs identisch).
 Beispiel Gelände-Training: Abschnitt „Runde 4“ in `EXPERIMENTE.md`.
 
-**Feintuning ist geschützt** (Standard bei `--init-from`, SAC): Die ersten 20'000 Schritte sammelt
-der übernommene Bot selbst Erfahrung (statt Zufallsaktionen), die ersten 50'000 Schritte lernt nur
+**Feintuning ist geschützt** (Standard bei `--init-from`, SAC): Die ersten 100'000 Schritte sammelt
+der übernommene Bot selbst Erfahrung (statt Zufallsaktionen), die ersten 300'000 Schritte lernt nur
 der Critic, die Lernrate ist 1e-4 und die Erkundungsstärke bleibt fest. Ohne das verlernte der Bot
-das Gehen innert weniger tausend Schritte (siehe `EXPERIMENTE.md`, Runde 4, Fehlstart).
+das Gehen innert weniger tausend Schritte (siehe `EXPERIMENTE.md`, Runde 4, Fehlstart, und Learning 9).
+Dasselbe gilt für `--resume`, wenn der Replay-Buffer fehlt (z. B. Lauf aus Git auf einem anderen Rechner).
+
+**Allrounder-Optionen** (Runde 5, alle über `--reward`, standardmässig aus): `friction_min=0.25`
+(zufällige Reibung bis `friction_max`), `push_force=80` (Stösse in N), `level_mix=0.3` (gemischte
+Gelände-Schwierigkeit), `curr_safe=1` (Lehrplan zählt sicheres Ankommen), `w_clearance=1.5`
+(Fussfreiheit im Schwung). `--eval-mix` wählt `best_model` über einen Mix aus Schwierigkeit und Reibung.
 
 `--init-from` übernimmt die Gewichte (bei PPO auch die Normalisierung), beginnt
 aber mit eigenem Ordner, Schrittzähler 0 und leerem Replay-Buffer. Der

@@ -382,6 +382,76 @@ Auswertung: `terrain/level` im TensorBoard, `python test_bots.py --scenes terrai
 und `mjpython race.py --scene parcours`. Erfolg = Parcours-Ziel erreicht, flach weiterhin
 1,3 m/s ohne Sturz, Knie-Umfang deutlich grösser als bisher.
 
+## Bewertung 20.11.2026 auf dem PC: Wer wird der beste Allrounder?
+
+Ziel ab jetzt: **ein Bot, der auf allen Geländearten geht.** Test der Mac-Stände (latest, je 5 Versuche à
+30 s, deterministisch; Gelände 0,25 mit 8 Versuchen):
+
+| Bot | flach | Gelände 0,25 | Gelände 0,5 | Parcours | Verlauf (Eval) |
+|---|---|---|---|---|---|
+| `sac_v3e` 50,2 Mio. | 1,53 m/s, 100 % | – | 0 % | Ziel 3/5 | Höhepunkt ca. 25 Mio., seither leicht fallend |
+| `sac_v4a` 10,5 Mio. | 1,39 m/s, 100 % | 62 %, 1,25 m/s | 0 % | 0/5 (Balken) | stagniert seit ca. 5 Mio. |
+| `sac_v4b` 10,6 Mio. | 1,05 m/s, 80 % | 25 %, 0,94 m/s | 0 % | Ziel 2/5 | stagniert seit ca. 3 Mio. |
+| `sac_v3f` 34,0 Mio. | 1,12 m/s, 60 % | – | 0 % | 0/5 | schwankt |
+
+Auf den Einzelszenen (Steine, Rampe, Treppe 8 cm, Eis) kommt **kein** Bot weiter als ca. 3 m.
+`sac_v4a` hat das meiste Potential (Höhenkarte, Gelände-Erfahrung, Gang von v3e), steckt aber fest:
+
+1. **Eis/Reibung** kommt im Training nie vor.
+2. **Ein Schwierigkeitsregler für alles:** Treppen (30 % des Geländes) halten den Lehrplan bei ca. 0,3
+   (Stufen bis 4,5 cm, Balken bis 3,6 cm). Die 8-cm-Treppe oder 10-cm-Balken kommen im Training kaum vor.
+3. **Stelzengang:** Füsse werden kaum angehoben (Knie-Belohnung von v3g hat das nicht gelöst).
+4. **Lehrplan verlangt Tempo** (60 % von 26 m in 20 s); vorsichtiges Steigen zählt nicht als Erfolg.
+5. **`best_model` wurde blind gewählt:** Eval auf Stufe 0,5, wo alle Bots zu 0 % durchkommen.
+
+### Fortsetzen ohne Replay-Buffer: alle vier Mac-Läufe kollabiert
+
+Die Mac-Läufe kamen über Git auf den PC (`runs/` ohne Replay-Buffer) und wurden mit `--resume`
+fortgesetzt (zuerst 50'000 Schritte Sammeln mit der eigenen Policy). **Alle vier fielen kurz nach
+Lernbeginn um** (Ø Episode von 17–19 s auf 3–6 s; `sac_v3e` flach von 100 % auf 0 % ohne Sturz).
+Ursache: Der Critic lernt anfangs nur aus 50'000 frischen statt 1 Mio. Erfahrungen und passt sich zu stark
+an (Fehler 300 -> 600–750), die Erkundungsstärke verdoppelte sich (v4a 0,12 -> 0,24), der Actor folgte.
+Dasselbe geschah bei `sac_v4c`/`sac_v4d` (Start ab v3g/v3b, Actor nach 50'000 Schritten frei).
+Die kaputten PC-Stände liegen in `runs_archiv/2026-11-20_pc_resume_kollaps/`, die Lauf-Ordner sind
+wieder auf dem Mac-Stand.
+
+**Learning 9:** Der Replay-Buffer ist Teil des Lernstands. Ohne ihn ist Fortsetzen fast so riskant wie
+Feintuning. Darum gilt jetzt bei `--init-from` **und** bei `--resume` ohne Buffer: 100'000 Schritte mit der
+eigenen Policy sammeln, Actor **300'000** Schritte eingefroren, Lernrate 1e-4, Erkundung fest.
+Weitere Fehler beim Fortsetzen, behoben: `best_model.zip` wurde von der ersten Auswertung
+überschrieben (Bestwert ging verloren), Monitor- und Eval-Historie begannen neu, TensorBoard-Pfad vom Mac.
+
+## Runde 5: Allrounder (ab 20.11.2026, PC)
+
+Alle ab `sac_v4a` (Mac-Stand 10,5 Mio., `final_model`), Gelände mit Höhenkarte, neuer Schutz, und
+**Allrounder-Auswertung** (`--eval-mix`: 8 Episoden über Schwierigkeit 0..0,7 und Reibung 0,3..1,1, ohne
+Stösse; bestimmt `best_model`). Je eine Änderung pro Lauf:
+
+| Lauf | Änderung | Frage |
+|---|---|---|
+| `sac_v5o` | keine (Kontrolle) | Hält der längere Schutz das Können, und lernt v4a mit neuem Start weiter? |
+| `sac_v5a` | `friction_min=0.25` (Reibung 0,25–1,2 pro Episode), `push_force=80` (Stösse, im Mittel alle 3 s) | Wird er robust gegen Rutschen und Störungen? |
+| `sac_v5b` | `level_mix=0.3` (Episoden-Stufe zufällig 0..Lehrplan+0,3), `curr_safe=1` (Aufstieg: ohne Sturz 35 % der Zieldistanz) | Kommt der Lehrplan über 0,4 hinaus? |
+| `sac_v5c` | `w_clearance=1.5` (Schwungfuss bis 8 cm über Gelände anheben) | Lernt er Stufen und Balken statt Stelzengang? |
+
+Start: `.\start_runde5.ps1 sac_v5a` (im Ordner `robowalker`). Auswertung: `python allround.py`
+(10 Prüfungen: flach, Steine, Rampe, Treppe, Eis, Parcours, Gelände 0,3/0,6, Gelände rutschig,
+Stösse; Gesamtnote 0–100). Ausgangslage (latest, Mac-Stand, je 4 Versuche; Zelle = Note / ohne Sturz):
+
+| Bot | flach | Steine | Rampe | Treppe | Eis | Parcours | Gelände 0,3 | Gelände 0,6 | rutschig | Stösse | **Gesamt** |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `sac_v4a` 10,5 Mio. | 100 / 100 % | 45 / 0 % | 22 / 0 % | 10 / 0 % | 52 / 0 % | 33 / 0 % | 80 / 50 % | 51 / 0 % | 81 / 0 % | 100 / 100 % | **57** |
+| `sac_v4b` 10,6 Mio. | 100 / 100 % | 32 / 25 % | 14 / 0 % | 10 / 0 % | 66 / 0 % | 66 / 50 % | 43 / 25 % | 31 / 0 % | 62 / 25 % | 100 / 100 % | **52** |
+| `sac_v3e` 50,2 Mio. | 100 / 100 % | 16 / 0 % | 19 / 0 % | 12 / 0 % | 29 / 25 % | 55 / 50 % | 24 / 0 % | 17 / 0 % | 31 / 0 % | 100 / 100 % | **40** |
+| `sac_v3f` 34,0 Mio. | 52 / 50 % | 6 / 0 % | 10 / 0 % | 8 / 0 % | 2 / 0 % | 10 / 0 % | 11 / 0 % | 5 / 0 % | 7 / 0 % | 99 / 75 % | **21** |
+
+Die Höhenkarte zahlt sich aus: Beide Gelände-Bots liegen klar vor den blinden. Treppe (8 cm) und
+Rampe schafft noch keiner. `sac_v4b` ist näher an `sac_v4a` als der Test vom Nachmittag vermuten liess
+(besser auf Eis und im Parcours) und bleibt als Kandidat im Archiv.
+
+Erfolg = Gesamtnote deutlich über v4a, ohne auf flachem Boden schlechter zu werden. Was sich bewährt,
+wird danach kombiniert.
+
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch
@@ -415,3 +485,7 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 18.11.2026 16:02 | `sac_v4b` | w_healthy=2, w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4: Gelände + Höhenkarte, ab v3f best (Knie) | [runs/sac_v4b/GEWICHTE.md](runs/sac_v4b/GEWICHTE.md) |
 | 20.11.2026 20:48 | `sac_v4c` | w_healthy=2, w_upright=2, w_knee=1, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3g best (Knie-Belohnung) | [runs/sac_v4c/GEWICHTE.md](runs/sac_v4c/GEWICHTE.md) |
 | 20.11.2026 20:49 | `sac_v4d` | w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3b best | [runs/sac_v4d/GEWICHTE.md](runs/sac_v4d/GEWICHTE.md) |
+| 20.11.2026 21:47 | `sac_v5o` | w_forward=5, w_upright=2, height_scan=1 | terrain | final_model.zip | Runde 5 Kontrolle: ab v4a, nur längerer Schutz + Allrounder-Auswertung | [runs/sac_v5o/GEWICHTE.md](runs/sac_v5o/GEWICHTE.md) |
+| 20.11.2026 21:47 | `sac_v5a` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80 | terrain | final_model.zip | Runde 5: zufällige Reibung 0,25-1,2 + Stösse 80 N | [runs/sac_v5a/GEWICHTE.md](runs/sac_v5a/GEWICHTE.md) |
+| 20.11.2026 21:48 | `sac_v5b` | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | final_model.zip | Runde 5: gemischte Schwierigkeit + Lehrplan zählt sicheres Ankommen | [runs/sac_v5b/GEWICHTE.md](runs/sac_v5b/GEWICHTE.md) |
+| 20.11.2026 21:48 | `sac_v5c` | w_forward=5, w_upright=2, height_scan=1, w_clearance=1.5 | terrain | final_model.zip | Runde 5: Belohnung Fussfreiheit im Schwung (8 cm) | [runs/sac_v5c/GEWICHTE.md](runs/sac_v5c/GEWICHTE.md) |

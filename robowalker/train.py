@@ -57,8 +57,13 @@ class WalkStatsCallback(BaseCallback):
                 self.logger.record_mean("walk/episode_seconds", ep["l"] * 0.02)
                 if "terrain_level" in info:  # Szene terrain: Stand des Lehrplans
                     self.logger.record_mean("terrain/level", info["terrain_level"])
+                    self.logger.record_mean("terrain/episode_level", info.get("episode_level", info["terrain_level"]))
+                if "friction" in info:
+                    self.logger.record_mean("terrain/friction", info["friction"])
             if "x_velocity" in info:
                 self.logger.record_mean("walk/x_velocity", info["x_velocity"])
+            if info.get("r_clearance"):
+                self.logger.record_mean("walk/r_clearance", info["r_clearance"])
         return True
 
 
@@ -390,7 +395,23 @@ class SaveVecNormalizeOnBest(BaseCallback):
         return True
 
 
-def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=None):
+# Allrounder-Auswertung (--eval-mix): 8 Episoden mit fester Folge aus Gelände-Schwierigkeit und Reibung,
+# ohne Stösse. So misst best_model.zip "kommt überall durch" statt nur eine einzige Schwierigkeit.
+EVAL_MIX_LEVELS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
+EVAL_MIX_FRICTION = (0.9, 0.5, 0.9, 0.3, 1.1, 0.9, 0.6, 0.9)
+
+
+def eval_kwargs(scene, reward, eval_mix):
+    kw = {"scene": scene, **(reward or {})}
+    if not eval_mix:
+        return {**kw, **terrain_fixed(scene)}
+    kw.update(push_force=0.0, level_mix=0.0, friction_cycle=EVAL_MIX_FRICTION)
+    if scene == "terrain":
+        kw["terrain_cycle"] = EVAL_MIX_LEVELS
+    return kw
+
+
+def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=None, eval_mix=False):
     monitor_dir = os.path.join(run_dir, "monitor")
     os.makedirs(monitor_dir, exist_ok=True)
     vec_cls = SubprocVecEnv if (n_envs > 1 and not live) else DummyVecEnv  # live: Env im Hauptprozess
@@ -399,7 +420,7 @@ def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=Non
         monitor_dir=monitor_dir, monitor_kwargs={"info_keywords": ("x_position",), "override_existing": False},  # --resume: anhängen
     )
     eval_env = make_vec_env(make_env, n_envs=1, seed=seed + 1000,
-                            env_kwargs={"scene": scene, **(reward or {}), **terrain_fixed(scene)})
+                            env_kwargs=eval_kwargs(scene, reward, eval_mix))
     if algo == "ppo":  # PPO profitiert stark von normalisierten Beobachtungen und Rewards
         env = VecNormalize(env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
         eval_env = VecNormalize(eval_env, norm_obs=True, norm_reward=False, training=False)
@@ -499,11 +520,11 @@ def main():
     p.add_argument("--init-from", default=None,
                    help="neuer Lauf, startet mit den Gewichten aus diesem runs/<name>-Ordner (neuester Stand) "
                         "oder einer bestimmten .zip, z. B. runs/<name>/checkpoints/model_37200000_steps.zip")
-    p.add_argument("--actor-warmup", type=int, default=50_000,
+    p.add_argument("--actor-warmup", type=int, default=300_000,
                    help="nur --init-from (SAC): so viele Schritte lernt zuerst nur der Critic, der Actor bleibt eingefroren")
     p.add_argument("--finetune-lr", type=float, default=1e-4,
                    help="nur --init-from: Lernrate fürs Feintuning (Training von Grund auf: 3e-4)")
-    p.add_argument("--warmup-steps", type=int, default=20_000,
+    p.add_argument("--warmup-steps", type=int, default=100_000,
                    help="nur --init-from: so viele Schritte zuerst sammeln (mit der Policy), bevor gelernt wird")
     p.add_argument("--free-ent", action="store_true",
                    help="nur --init-from (SAC): Erkundungsstärke (ent_coef) wieder frei anpassen statt festhalten")
@@ -514,6 +535,8 @@ def main():
     p.add_argument("--reward", default=None,
                    help="Reward-Variante, z.B. 'w_arm=0.15,w_air=5'. Nicht genannte Gewichte = Standard. "
                         f"Möglich: {', '.join(REWARD_DEFAULTS)}")
+    p.add_argument("--eval-mix", action="store_true",
+                   help="Allrounder-Auswertung: 8 Episoden über Schwierigkeit 0..0,7 und Reibung 0,3..1,1 (bestimmt best_model)")
     p.add_argument("--note", default="", help="kurze Beschreibung der Variante (landet in GEWICHTE.md)")
     p.add_argument("--threads", type=int, default=1,
                    help="PyTorch-Threads pro Lauf (1 = mehrere Läufe parallel bremsen sich nicht gegenseitig)")
@@ -540,7 +563,7 @@ def main():
         # laufenden Versuch.
         reward = cfg.get("reward_weights") or cfg.get("reward", {})
         args.note = args.note or cfg.get("note", "")
-        for k in ("actor_warmup", "finetune_lr", "warmup_steps", "free_ent"):
+        for k in ("actor_warmup", "finetune_lr", "warmup_steps", "free_ent", "eval_mix"):
             if k in cfg:
                 setattr(args, k, cfg[k])
     else:
@@ -565,7 +588,8 @@ def main():
     if not args.resume:
         log_experiment(run_dir, args, reward)
 
-    env, eval_env = build_envs(args.algo, n_envs, run_dir, args.seed, live=args.live, scene=args.scene, reward=full)
+    env, eval_env = build_envs(args.algo, n_envs, run_dir, args.seed, live=args.live, scene=args.scene, reward=full,
+                               eval_mix=args.eval_mix)
     algo_cls = SAC if args.algo == "sac" else PPO
 
     if args.resume:
@@ -584,9 +608,13 @@ def main():
                 # und zwar mit der eigenen Policy: Zufallsaktionen füllen den Puffer nur mit Stürzen und
                 # verderben den Bot (Fehlstart 18.11.). Z. B. wenn ein Lauf ohne Replay-Buffer von einem
                 # anderen Rechner kommt (runs/ in Git enthält keinen Replay-Buffer).
-                model.learning_starts = model.num_timesteps + 50_000
-                model.__class__ = PolicyWarmupSAC
-                print("Kein Replay-Buffer gefunden – sammle zuerst 50'000 neue Erfahrungen mit der eigenen Policy")
+                # Wie Feintuning schützen: Mit kleinem, frischem Puffer passt sich der Critic zu stark an
+                # wenige Daten an (Fehler 300 -> 700), die Erkundungsstärke verdoppelt sich, und der Actor
+                # verlernt das Gehen. So passiert am 20.11. mit allen vier Mac-Läufen kurz nach 50'000 Schritten.
+                now = model.num_timesteps
+                protect_pretrained(model, now + 300_000, lr=1e-4, learning_starts=now + 100_000, fixed_ent=True)
+                print("Kein Replay-Buffer gefunden – geschützt fortsetzen: 100'000 Schritte mit der eigenen Policy "
+                      "sammeln, Actor 300'000 Schritte eingefroren, Lernrate 1e-4, Erkundung fest")
             if cfg.get("init_from") and "free_ent" in cfg:
                 # Feintuning-Schutz gilt weiter: Erkundungsstärke fest (wird nicht mitgespeichert) und Actor
                 # eingefroren, falls der Lauf noch in seiner Critic-Phase war.
@@ -621,7 +649,7 @@ def main():
         *([] if args.no_video else [ProgressVideo(run_dir, every=args.video_every, scene=args.scene, reward=full)]),
         CheckpointCallback(save_freq=max(200_000 // n_envs, 1), save_path=os.path.join(run_dir, "checkpoints"),
                            name_prefix="model", save_vecnormalize=True),
-        (eval_cb := EvalCallback(eval_env, n_eval_episodes=5, eval_freq=eval_every, deterministic=True,
+        (eval_cb := EvalCallback(eval_env, n_eval_episodes=8 if args.eval_mix else 5, eval_freq=eval_every, deterministic=True,
                      best_model_save_path=run_dir, log_path=os.path.join(run_dir, "eval"),
                      callback_on_new_best=SaveVecNormalizeOnBest(os.path.join(run_dir, "best_vecnormalize.pkl")))),
     ])

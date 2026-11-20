@@ -49,6 +49,18 @@ Szenen (scenes.py): flat, rough, slope, stairs, ice, parcours, terrain – gleic
              None = Lehrplan (startet bei 0 = ganz flach; kommt der Bot weiter als 60 % der Zieldistanz,
              +0,02, schafft er weniger als 25 %, -0,02), oder fester Wert 0..1 (Tests, Videos, Eval).
 
+Allrounder-Optionen (Runde 5, seit 20.11.2026; alle standardmässig aus -> ältere Läufe unverändert)
+    friction_min/max  Reibung des Geländes pro Episode zufällig in [friction_min, friction_max]
+                      (0 = aus; z. B. 0.25..1.2 = Eis bis griffig)
+    push_force        zufällige Stösse auf den Torso (N, 0 = aus), im Mittel alle push_every s, 0,1–0,2 s lang
+    level_mix         Szene terrain: jede Episode eine zufällige Schwierigkeit in [0, Lehrplan + level_mix];
+                      der Lehrplan steigt nur nach Erfolg auf mindestens seiner Stufe und sinkt nur nach
+                      Misserfolg höchstens auf seiner Stufe (0 = aus: jede Episode genau auf der Lehrplan-Stufe)
+    curr_safe         Lehrplan zählt "ohne Sturz weit genug" (35 % der Zieldistanz) als Erfolg statt Tempo
+                      (60 % der Zieldistanz); Misserfolg = Sturz vor 60 %
+    + w_clearance * min(v_x/v_target, 1) * Summe über Schwungbeine min(Fusshöhe über Gelände / clearance_target, 1)
+                      (0, clearance_target 0.08 m) Füsse im Schwung anheben (Stufen, Balken, Steine)
+
 Episodenende
     terminated: Torso-Höhe über Boden ausserhalb [min_height, max_height] oder Torso mehr als
                 60° geneigt (= umgefallen)
@@ -101,6 +113,17 @@ class RoboWalkerEnv(gym.Env):
         max_height: float = 2.0,
         reset_noise: float = 0.01,
         height_scan: float = 0.0,         # 1 = Höhenkarte vor dem Roboter in der Beobachtung (seit 18.11.2026)
+        # --- Allrounder (Runde 5, 20.11.2026), alle standardmässig aus ---
+        friction_min: float = 0.0,        # >0: Gelände-Reibung pro Episode zufällig in [friction_min, friction_max]
+        friction_max: float = 1.2,
+        push_force: float = 0.0,          # N; >0: zufällige Stösse auf den Torso (Masse ca. 46 kg)
+        push_every: float = 3.0,          # s; mittlerer Abstand zwischen Stössen
+        level_mix: float = 0.0,           # terrain: Episoden-Schwierigkeit zufällig in [0, Lehrplan + level_mix]
+        curr_safe: float = 0.0,           # 1: Lehrplan belohnt "ohne Sturz weit genug" statt Tempo
+        w_clearance: float = 0.0,         # Fusshöhe im Schwung über dem Gelände
+        clearance_target: float = 0.08,   # m; ab dieser Höhe volle Belohnung
+        terrain_cycle: tuple | None = None,   # nur Eval/Tests: feste Folge von Schwierigkeiten, eine pro Episode
+        friction_cycle: tuple | None = None,  # nur Eval/Tests: feste Folge von Reibungen, eine pro Episode
         terrain_level: float | None = None,  # nur Szene terrain: None = Lehrplan, sonst feste Schwierigkeit 0..1
         render_mode: str | None = None,
         width: int = 640,
@@ -128,6 +151,20 @@ class RoboWalkerEnv(gym.Env):
         self.terrain_fixed = terrain_level is not None
         self.terrain_level = float(terrain_level) if terrain_level is not None else 0.0
         self._last_x, self._episodes = 0.0, 0
+        self._last_fell, self._ep_level = False, 0.0
+        self.level_mix, self.curr_safe = level_mix, bool(curr_safe)
+        self.terrain_cycle = tuple(terrain_cycle) if terrain_cycle else None
+        # Reibung und Stösse
+        self.friction_min, self.friction_max = friction_min, friction_max
+        self.friction_cycle = tuple(friction_cycle) if friction_cycle else None
+        self._ground_geoms = np.where(self.model.geom_group == TERRAIN_GROUP)[0]
+        if self.friction_min > 0 or self.friction_cycle:
+            # Priorität: sonst nimmt MuJoCo die HÖHERE Reibung von Fuss (0.9) und Boden -> kein Eis
+            self.model.geom_priority[self._ground_geoms] = 1
+        self.friction = float(self.model.geom_friction[self._ground_geoms[0], 0]) if len(self._ground_geoms) else 0.9
+        self.push_force, self.push_every = push_force, push_every
+        self._push_left, self._push_vec = 0, np.zeros(3)
+        self.w_clearance, self.clearance_target = w_clearance, clearance_target
         self._hfield_dirty = False
 
         self.torso_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "torso")
@@ -198,13 +235,27 @@ class RoboWalkerEnv(gym.Env):
     def _new_terrain(self):
         """Szene terrain: Lehrplan nachführen und neues Zufallsgelände erzeugen."""
         import terrain
-        if not self.terrain_fixed and self._episodes > 0:
+        if not self.terrain_fixed and self.terrain_cycle is None and self._episodes > 0:
             goal = self.v_target * 20.0          # Distanz bei Zieltempo in 20 s
-            if self._last_x > 0.6 * goal:
+            if self.curr_safe:                   # vorsichtig, aber sicher ankommen zählt
+                success = not self._last_fell and self._last_x > 0.35 * goal
+                failure = self._last_fell and self._last_x < 0.6 * goal
+            else:
+                success, failure = self._last_x > 0.6 * goal, self._last_x < 0.25 * goal
+            if self.level_mix > 0:               # nur Episoden auf (mind./höchstens) Lehrplan-Stufe zählen
+                success = success and self._ep_level >= self.terrain_level - 1e-9
+                failure = failure and self._ep_level <= self.terrain_level + 1e-9
+            if success:
                 self.terrain_level = min(1.0, self.terrain_level + 0.02)
-            elif self._last_x < 0.25 * goal:
+            elif failure:
                 self.terrain_level = max(0.0, self.terrain_level - 0.02)
-        h = terrain.generate(self.np_random, self.terrain_level)
+        if self.terrain_cycle is not None:
+            self._ep_level = float(self.terrain_cycle[self._episodes % len(self.terrain_cycle)])
+        elif self.level_mix > 0 and not self.terrain_fixed:
+            self._ep_level = float(self.np_random.uniform(0.0, min(1.0, self.terrain_level + self.level_mix)))
+        else:
+            self._ep_level = self.terrain_level
+        h = terrain.generate(self.np_random, self._ep_level)
         adr = self.model.hfield_adr[self._hfield_id]
         self.model.hfield_data[adr:adr + h.size] = terrain.to_hfield(h)
         self._hfield_dirty = True
@@ -227,6 +278,14 @@ class RoboWalkerEnv(gym.Env):
         super().reset(seed=seed)
         if self._hfield_id >= 0:
             self._new_terrain()
+        if self.friction_cycle is not None:
+            self.friction = float(self.friction_cycle[self._episodes % len(self.friction_cycle)])
+        elif self.friction_min > 0:
+            self.friction = float(self.np_random.uniform(self.friction_min, self.friction_max))
+        if self.friction_min > 0 or self.friction_cycle is not None:
+            self.model.geom_friction[self._ground_geoms, 0] = self.friction
+        self._last_fell = False
+        self._push_left = 0
         self._episodes += 1
         self._last_x = 0.0
         mujoco.mj_resetData(self.model, self.data)
@@ -240,11 +299,21 @@ class RoboWalkerEnv(gym.Env):
         self._prev_action = np.zeros(self.model.nu)
         self._air_time = np.zeros(2)
         self._feet_xy = self.data.xpos[self.foot_bodies, :2].copy()
+        if self.w_clearance:  # Fusshöhe im Stand = Nullpunkt
+            self._foot_rest = self.data.xpos[self.foot_bodies, 2] - self._ground_z(self._feet_xy)
         return self._obs(), {}
 
     def step(self, action):
         action = np.clip(action, -1.0, 1.0)
         com_before = self._com_xy()
+        if self.push_force > 0:
+            if self._push_left <= 0 and self.np_random.random() < self.dt / self.push_every:
+                ang = self.np_random.uniform(0, 2 * np.pi)
+                mag = self.np_random.uniform(0.5, 1.0) * self.push_force
+                self._push_vec = np.array([np.cos(ang) * mag, np.sin(ang) * mag, 0.0])
+                self._push_left = int(self.np_random.integers(5, 11))   # 0,1-0,2 s
+            self.data.xfrc_applied[self.torso_id, :3] = self._push_vec if self._push_left > 0 else 0.0
+            self._push_left -= 1
         self.data.ctrl[:] = action
         mujoco.mj_step(self.model, self.data, nstep=self.frame_skip)
         com_after = self._com_xy()
@@ -285,9 +354,14 @@ class RoboWalkerEnv(gym.Env):
         knee_bend = np.clip(knee / self.knee_target, 0.0, 1.0)
         progress = float(np.clip(vel[0] / self.v_target, 0.0, 1.0))
         r_knee = self.w_knee * progress * float(np.sum(knee_bend * ~contact))
+        r_clearance = 0.0
+        if self.w_clearance:
+            lift = self.data.xpos[self.foot_bodies, 2] - self._ground_z(feet_xy) - self._foot_rest
+            clear = np.clip(lift / self.clearance_target, 0.0, 1.0)
+            r_clearance = self.w_clearance * progress * float(np.sum(clear * ~contact))
         self._prev_action = action.copy()
 
-        shaping = (r_forward + r_upright + r_air + r_knee
+        shaping = (r_forward + r_upright + r_air + r_knee + r_clearance
                    - c_overspeed - c_heading - c_angvel - c_ctrl - c_smooth - c_arm - c_flight - c_slip - c_lateral)
         # Keine Begrenzung mehr (v2.0 hatte max(shaping, 0)): Die Summe war bei fast jedem Verhalten < 0,
         # wurde auf 0 gekappt, und damit war jeder Schritt genau w_healthy wert – egal ob er stand oder
@@ -296,6 +370,7 @@ class RoboWalkerEnv(gym.Env):
         reward = r_healthy + shaping
 
         self._last_x = float(self.data.qpos[0])
+        self._last_fell = not healthy
         info = {
             "x_position": self.data.qpos[0],
             "x_velocity": vel[0],
@@ -309,6 +384,7 @@ class RoboWalkerEnv(gym.Env):
             "r_upright": r_upright,
             "r_air": r_air,
             "r_knee": r_knee,
+            "r_clearance": r_clearance,
             "knee_deg": np.degrees(knee).copy(),
             "c_overspeed": c_overspeed,
             "c_heading": c_heading,
@@ -322,6 +398,8 @@ class RoboWalkerEnv(gym.Env):
         }
         if self._hfield_id >= 0:
             info["terrain_level"] = self.terrain_level
+            info["episode_level"] = self._ep_level
+        info["friction"] = self.friction
         return self._obs(), reward, not healthy, False, info
 
     def render(self):
@@ -350,7 +428,8 @@ import json as _json
 REWARD_DEFAULTS = {
     k: p.default for k, p in _inspect.signature(RoboWalkerEnv.__init__).parameters.items()
     if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "knee_target", "min_up_z", "min_height", "max_height",
-                                     "height_scan")
+                                     "height_scan", "friction_min", "friction_max", "push_force", "push_every",
+                                     "level_mix", "curr_safe", "clearance_target")
 }
 
 
