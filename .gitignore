@@ -18,7 +18,10 @@ __pycache__/
 !.vscode/settings.json
 
 # RoboWalker training output
-robowalker/runs/
+# runs/: nur Daten versionieren (Modelle, config, eval, monitor, tb), nicht Videos/Checkpoints/Replay-Buffer
+robowalker/runs/*/videos/
+robowalker/runs/*/checkpoints/
+robowalker/runs/*/replay_buffer*.npz
 robowalker/runs_archiv/
 robowalker/tests/
 robowalker/rollout.npz
