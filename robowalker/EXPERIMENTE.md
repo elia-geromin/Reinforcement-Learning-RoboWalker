@@ -51,6 +51,9 @@ Was wir aus den bisherigen Läufen gelernt haben (neueste zuerst):
 
 | # | Learning | Belegt durch |
 |---|---|---|
+| 10 | **Ohne Replay-Buffer nicht feintunen, auch nicht mit langem Einfrieren.** Nach 300'000 Schritten mit eingefrorenem Actor divergierten beim Freigeben die Q-Werte in allen vier Läufen (Critic-Fehler ×1'000 und mehr), und die Bots fielen von 12–15 s auf unter 2 s pro Versuch. Der Critic kennt dann nur die Aktionen der alten Policy. | Runde 5, `sac_v5o/a/b/c` |
+| 8 | **Feintuning ist empfindlich.** Mit Zufallsdaten, voller Lernrate oder zu schwerem Einstieg ist ein guter Bot in wenigen tausend Schritten verdorben. | Runde 4, Fehlstart |
+| 9 | **Der Replay-Buffer ist Teil des Lernstands.** Fortsetzen ohne ihn liess alle vier Mac-Läufe kurz nach Lernbeginn umfallen. | Bewertung 20.11. |
 | 7 | **Schnell und stabil heisst nicht natürlich.** Alle guten Läufe gehen mit durchgestreckten Knien (Bewegungsumfang 1–12° statt ca. 60° beim Menschen) und trippeln mit 5–9 Schritten/s à 14–23 cm. Gestreckte Beine sind für sie günstig: Das Gewicht hängt am Gelenkanschlag des Knies, ohne Motorkraft (`w_ctrl`), und der Torso bleibt hoch und ruhig (`w_upright`). Kein Term belohnt Kniebeugung, und die Strafe für zu kurze Schritte (`w_air`, untere Grenze −0,1) ist mit ca. −0,1 pro Schritt zu schwach. Neu: optionaler Knie-Term `w_knee`. | Gangmessung 17.11. |
 | 6 | **Läufe können wieder schlechter werden.** `sac_v3` war bei 4–9 Mio. Schritten am besten (1,29 m/s) und stand bei 12,4 Mio. meist nur noch. Darum immer `best_model` sichern und einen Lauf stoppen, wenn die Distanz über mehrere Millionen Schritte sinkt. Mit `w_upright=2` blieb das Gehen in allen Läufen dauerhaft. | `sac_v3` |
 | 5 | **Zu viel Luftzeit-Belohnung führt zu Reward Hacking.** Mit `w_air=15` steht er lieber im Ausfallschritt (ein Fuss lange in der Luft) als echte Schritte zu riskieren und ist nach 16 Mio. Schritten der langsamste Lauf. Zusammen mit Learning 4: `w_air=10` liegt in einem guten Bereich, beide Richtungen schaden. | `sac_v3c` |
@@ -451,6 +454,32 @@ Rampe schafft noch keiner. `sac_v4b` ist näher an `sac_v4a` als der Test vom Na
 
 Erfolg = Gesamtnote deutlich über v4a, ohne auf flachem Boden schlechter zu werden. Was sich bewährt,
 wird danach kombiniert.
+
+### Ergebnis 21.11.2026: alle vier beim Freigeben des Actors eingebrochen (gestoppt bei ca. 0,95 Mio.)
+
+Ø Versuch im Training (Dauer / Distanz) und Critic-Fehler (`train/critic_loss`, Mittel pro 100'000 Schritte):
+
+| Lauf | 0–300k (Actor eingefroren) | 300–400k | 900k | Critic-Fehler 200k -> 900k |
+|---|---|---|---|---|
+| `sac_v5o` | 12 s / 13 m | 1,7 s / 0,9 m | 11,7 s / 7,8 m | 1'000 -> 900'000 |
+| `sac_v5a` | 12 s / 13 m | 1,4 s / 0,8 m | 5,1 s / 2,4 m | 1'200 -> 18 Mio. |
+| `sac_v5b` | 14,8 s / 17 m | 1,9 s / 1,5 m | 13 s / 2,1 m (steht nur) | 750 -> 41'000 |
+| `sac_v5c` | 12 s / 13 m | 1,6 s / 0,9 m | 6,9 s / 6,2 m | 1'100 -> 96 Mio. (steigend) |
+
+- Schon eingefroren kam der Critic-Fehler nie unter 700–1'100 (Mac-`sac_v4a`: ca. 300).
+- Bei 300'000 Schritten (Actor frei, Lernrate 1e-4, Erkundung fest 0,126) explodierten die
+  Q-Schätzungen sofort: `actor_loss` von ca. −100 auf −30'000 bis −300'000, Critic-Fehler ×1'000 bis ×100'000.
+- Der Lehrplan fiel auf Stufe ~0. Die Eval sank von ca. 4'900 auf 80–300 und erholte sich bis 0,95 Mio.
+  nur auf 800–3'300.
+- `best_model.zip` ist bei allen noch die eingefrorene v4a-Policy (275'000 Schritte). Die Fragen der
+  Runde (Reibung, Stösse, gemischte Stufe, Fussfreiheit) bleiben damit unbeantwortet.
+
+**Learning 10:** Längeres Einfrieren macht Feintuning ohne den alten Replay-Buffer nicht sicherer. Der
+Critic sieht 300'000 Schritte lang nur die Aktionen einer einzigen festen Policy und schätzt alle anderen
+Aktionen falsch ein. Sobald der Actor frei ist, steuert er genau auf diese überschätzten Aktionen zu, und
+die Q-Werte divergieren. Fortsetzen also nur **mit** dem Replay-Buffer des Ausgangslaufs (für v4a liegt er
+auf dem Mac, ca. 1,1 GB). Sonst den Actor höchstens sanft freigeben (Lernrate langsam hochfahren, an die
+alte Policy binden).
 
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
