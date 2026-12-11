@@ -481,6 +481,144 @@ die Q-Werte divergieren. Fortsetzen also nur **mit** dem Replay-Buffer des Ausga
 auf dem Mac, ca. 1,1 GB). Sonst den Actor höchstens sanft freigeben (Lernrate langsam hochfahren, an die
 alte Policy binden).
 
+## Runde 6: Runde 5 nochmals, mit dem Replay-Buffer von v4a (ab 08.12.2026, Mac)
+
+Gleiche vier Fragen wie Runde 5, gleiche Gewichte, aber Start **mit** `runs/sac_v4a/replay_buffer.npz`
+(1 Mio. Erfahrungen, neue Option `--init-buffer`). Der Critic passt damit von Anfang an zu den Daten, darum
+genügt ein kurzer Schutz: 5'000 Schritte Aufwärmen, Actor 50'000 Schritte eingefroren, Lernrate 1e-4,
+Erkundung fest. Die alten Erfahrungen werden in ca. 1 Mio. Schritten nach und nach überschrieben.
+
+| Lauf | wie | Änderung |
+|---|---|---|
+| `sac_v6o` | `sac_v5o` | keine (Kontrolle) |
+| `sac_v6a` | `sac_v5a` | Reibung 0,25–1,2, Stösse 80 N |
+| `sac_v6b` | `sac_v5b` | gemischte Schwierigkeit, Lehrplan zählt sicheres Ankommen |
+| `sac_v6c` | `sac_v5c` | Fussfreiheit `w_clearance=1.5` (Achtung: Buffer-Rewards noch ohne diesen Term) |
+
+Start: `./start_runde6.sh sac_v6a` (Mac, im Ordner `robowalker`; nochmals aufrufen = fortsetzen) bzw.
+`.\start_runde6.ps1 sac_v6a` (PC, Buffer vorher vom Mac kopieren).
+Kurztest (12'000 Schritte, Actor ab 4'000 frei, Reibung + Stösse): Critic-Fehler 440 -> 210–270, Actor
+ruhig (`actor_loss` ca. −520), Eval 5'400–5'600. Ohne Buffer lag der Critic-Fehler bei 700–1'100.
+
+Erfolg = Gesamtnote in `allround.py` deutlich über 57 (v4a), flach weiterhin 100.
+
+**Zwischenstand 08.12., 16:10 (ca. 0,7 Mio.):** Der Einbruch beim Freigeben des Actors ist weg, aber später
+kommen wiederholt kleinere Einbrüche (Lehrplan auf 0, Critic-Fehler kurz hoch). `sac_v6b` blieb stabil
+(Critic 290–380), `sac_v6o` (550k) und `sac_v6c` (330k) erholen sich. **`sac_v6a` divergierte ab 500k**
+(Critic-Fehler 300 -> 640'000, `actor_loss` −30'000, Episoden 1,7 s) und wurde bei 719k gestoppt;
+`best_model.zip` (6'934 bei 350k) ist der brauchbare Stand, `final_model.zip` der kaputte.
+Bestwerte bisher alle bei 175k–350k: v6c 7'587, v6b 7'380, v6a 6'934, v6o 6'760.
+Nächste Idee: SAC gegen Q-Divergenz absichern (kleinere Critic-Lernrate, Gradient Clipping, Abbruch bei
+davonlaufendem Critic-Fehler).
+
+### Ergebnis 09.12.2026: gestoppt bei ca. 6,8 Mio., kein Lauf über seinen frühen Bestwert hinaus
+
+Zwischen 1 und 6,8 Mio. immer wieder Einbrüche (Critic-Fehler kurz ×3 bis ×20, Lehrplan auf 0).
+`sac_v6c` kippte bei 3,4 Mio. endgültig (Critic-Fehler 1,7 Mio., danach Stehen ohne Vorwärtskommen),
+`sac_v6o` und `sac_v6b` fielen gegen Ende auf Eval 1'400–2'800. Alle Bestwerte stammen aus 0,175–0,35 Mio.
+
+Allrounder-Test (`allround.py --model best`, je 5 Versuche; v4a `latest` am selben Tag neu gemessen;
+Zelle = Note / ohne Sturz; [tests/2026-12-09_1010](tests/2026-12-09_1010/allround.md)):
+
+| Bot | flach | Steine | Rampe | Treppe | Eis | Parcours | Gelände 0,3 | Gelände 0,6 | rutschig | Stösse | **Gesamt** |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `sac_v4a` 10,5 Mio. | 100 / 100 % | 32 / 0 % | 25 / 0 % | 9 / 0 % | 34 / 0 % | 37 / 0 % | 92 / 40 % | 39 / 0 % | 55 / 20 % | 100 / 100 % | **52** |
+| `sac_v6o` best 0,3 Mio. | 100 / 100 % | 30 / 20 % | 94 / 0 % | 9 / 0 % | 18 / 0 % | 30 / 20 % | 77 / 40 % | 42 / 0 % | 51 / 0 % | 100 / 80 % | **55** |
+| `sac_v6a` best 0,35 Mio. | 100 / 100 % | 35 / 40 % | 19 / 0 % | 9 / 0 % | 58 / 20 % | 36 / 0 % | 100 / 60 % | 35 / 0 % | 62 / 40 % | 100 / 100 % | **56** |
+| `sac_v6b` best 0,35 Mio. | 100 / 100 % | 44 / 80 % | 25 / 80 % | 10 / 0 % | 80 / 80 % | 34 / 0 % | 64 / 20 % | 26 / 0 % | 89 / 60 % | 100 / 100 % | **57** |
+| `sac_v6c` best 0,175 Mio. | 100 / 100 % | 60 / 40 % | 54 / 20 % | 11 / 0 % | 4 / 0 % | 35 / 0 % | 100 / 60 % | 24 / 20 % | 78 / 0 % | 100 / 100 % | **56** |
+
+- Gesamtnoten nur knapp über v4a (52 -> 55–57), bei 5 Versuchen im Rauschen. v4a schwankt selbst
+  zwischen 52 (heute, 5 Versuche) und 57 (20.11., 4 Versuche).
+- Deutlich ist **`sac_v6b` (gemischte Schwierigkeit) beim Nicht-Stürzen**: Steine, Rampe und Eis 80 %, rutschig 60 %
+  (v4a: 0 / 0 / 0 / 20 %). Er geht vorsichtiger, aber sicherer.
+- `sac_v6a` (Reibung/Stösse) besser auf Eis und rutschig, `sac_v6c` (Fussfreiheit) besser auf Steinen und Rampe,
+  aber schlecht auf Eis. Treppe schafft weiterhin keiner.
+
+**Learning 11:** Der übernommene Replay-Buffer verhindert den Einbruch beim Freigeben, aber nicht spätere
+Q-Divergenz. Ohne Stabilisierung von SAC verbessert langes Weitertrainieren nichts; der beste Stand liegt
+kurz nach dem Start. Vor der nächsten Runde SAC absichern.
+
+### Schutz gegen Q-Divergenz (09.12.2026, in `train.py`)
+
+Ab jetzt Standard für neue SAC-Läufe:
+1. **Critic-Lernrate halb so gross wie die des Actors** (`--critic-lr-factor 0.5`).
+2. **Gradient Clipping auf Norm 100** (`--max-grad-norm 100`) für Actor und Critic. Gemessen: Critic-Gradienten
+   500–1'400, Actor ca. 20. Beim Critic greift die Begrenzung also immer. Mit Adam heisst das: Die Richtung bleibt,
+   aber einzelne Ausreisser-Batches haben kein Übergewicht mehr.
+3. **Wächter** (`--guard 4`): Steigt der geglättete Critic-Fehler über das 4-Fache des Normalwerts (Median der
+   letzten 20 ruhigen Sicherungen, alle 25'000 Schritte), springt er auf die letzte Sicherung zurück
+   (Actor, Critic, Target, Optimizer). Danach bleibt der Actor 20'000 Schritte eingefroren, und die Lernrate wird mit 0,7
+   multipliziert. Protokoll in `runs/<name>/guard.log`.
+
+Getestet mit absichtlich scharfem Wächter: Er springt zuverlässig zurück, die Gewichte werden exakt wiederhergestellt,
+Lernraten und Einfrieren stimmen. In Runde 6 hätte er ausgelöst bei v6a (500k, Critic 300 -> 20'000), v6b (1,8 Mio.,
+-> 4'000–10'000) und v6c (3,4 Mio.), wahrscheinlich auch bei v6o (6,0 Mio., ca. 500 -> 2'000).
+
+## Runde 7: ab v6b mit Schutz gegen Q-Divergenz (ab 09.12.2026, Mac)
+
+Start bei `sac_v6b` best (0,35 Mio., Allrounder 57, kaum Stürze auf Steinen, Rampe und Eis) mit dem Replay-Buffer
+von **`sac_v4a`** (`--init-buffer runs/sac_v4a/replay_buffer.npz`) und dem neuen Schutz (Critic-Lernrate x0,5,
+Clipping 100, Wächter 4).
+Nur zwei Läufe, damit der Mac schnell genug bleibt.
+
+| Lauf | Änderung gegenüber v6b | Frage |
+|---|---|---|
+| `sac_v7a` | keine | Hält der Schutz das Training über Millionen Schritte stabil, und wird v6b besser? |
+| `sac_v7b` | + Reibung 0,25–1,2, Stösse 80 N (wie v6a) | Lassen sich v6b-Robustheit und v6a-Eis-Können verbinden? |
+
+Start: `./start_runde7.sh sac_v7a` (Mac; nochmals aufrufen = fortsetzen) bzw. `.\start_runde7.ps1 sac_v7a` (PC).
+Erfolg = kein unkontrollierter Einbruch (Rücksprünge in `guard.log` zählen), Bestwerte auch nach 1 Mio. Schritten
+noch steigend, Allrounder deutlich über 57.
+
+**Fehlstart 09.12., 15:43 (nach `runs_archiv/2026-12-09_runde7_fehlstart/`):** Der erste Versuch nahm den Buffer
+von v6b. Das war der Stand beim Stopp mit 6,8 Mio. Schritten, also Erfahrungen aus der schwachen Spätphase, die
+nicht zu `best_model` (0,35 Mio.) passen. Schon bei eingefrorenem Actor stieg `actor_loss` von −544 auf +351.
+Gleich nach der Freigabe (50k) brach der Bot ein, und der Critic-Fehler stieg bis 500 Mrd. Dazu kam ein Fehler im
+Wächter: Bevor es einen Normalwert gab, sicherte er jeden Stand, auch den schon explodierten bei 75k, und sprang
+dann immer wieder dorthin zurück. Korrigiert:
+- Wächter sofort scharf (Referenz nach 5'000 Lernschritten), sichert nur ruhige Stände (< 2 x Normalwert);
+  die erste Sicherung ist der Startstand.
+- Freigabe-Prüfung: Hat sich `actor_loss` bis zur Freigabe um mehr als 50 % von der Referenz entfernt oder ist der
+  Critic-Fehler über 2 x Normalwert, bleibt der Actor weitere 20'000 Schritte eingefroren (höchstens 4-mal).
+- Getestet mit künstlicher Explosion (Critic-Gewichte x 30): sofortiger Rücksprung auf die letzte ruhige Sicherung.
+- Buffer jetzt von v4a: v6b hatte bei 0,35 Mio. zu ca. 65 % genau diese Erfahrungen im Buffer. Kurztest:
+  Critic-Fehler stabil bei ca. 350.
+
+**Learning 12:** Ein Replay-Buffer passt nur zu dem Stand, an dem er gespeichert wurde. `best_model` und
+`replay_buffer.npz` eines Laufs stammen meist aus verschiedenen Zeiten.
+
+### Zwischenstand 09.12.2026 17:37 (ca. 1,7 Mio.) und Stopp von `sac_v7a` um 21:26 (5,7 Mio.)
+
+Neustart um 15:57: Freigabe bei 50k ohne Einbruch. Allrounder der besten Modelle (`tests/2026-12-09_1737/`):
+
+| Bot | Stand | Steine | Rampe | Eis | Gelände 0,3 | Gelände 0,3 rutschig | **Gesamt** |
+|---|---|---|---|---|---|---|---|
+| `sac_v6b` (Start) | 0,35 Mio. | 44 / 80 % | 25 / 80 % | 80 / 80 % | 64 / 20 % | 89 / 60 % | **57** |
+| `sac_v7a` | 0,7 Mio. | 42 / 0 % | 14 / 0 % | 62 / 0 % | 67 / 20 % | 75 / 40 % | **54** |
+| `sac_v7b` | 0,3 Mio. | 50 / 40 % | 21 / 0 % | 73 / 40 % | **100 / 80 %** | 87 / 60 % | **61** |
+
+(Note / Anteil ohne Sturz. Flach und Stösse überall 100, Treppe ca. 10, Parcours ca. 35.)
+
+- `sac_v7b` best ist mit **61** der bisher beste Allrounder; `sac_v7a` ist trotz höherem Eval-Wert (6'294 gegenüber
+  Start 5'740) schwächer, weil es öfter stürzt.
+- Beide Bestwerte stammen aus der ersten Million. `sac_v7a` danach ohne neuen Bestwert, 13 Rücksprünge (einer bei
+  4,6 Mio. mit Critic-Fehler 38 Mio., sauber abgefangen) → gestoppt bei 5,7 Mio.
+- **Schleife bei `sac_v7b`:** Ab 2,65 Mio. springt der Wächter immer wieder auf denselben Stand zurück (72 Rücksprünge
+  bis 21:24, Lernrate am Boden 1e-5). Nach jedem Rücksprung steigt der Critic-Fehler etwas höher (1'400 → 4'700),
+  weil der Buffer weiterläuft, der Stand aber nicht. Da nie mehr ein ruhiger Stand erreicht wird, gibt es keine neue
+  Sicherung: Der Lauf lernt seit 18:31 nichts mehr.
+
+**Learning 13:** Ein Wächter mit festem Normalwert und einer einzigen Rückfall-Sicherung kann sich festfahren. Er
+braucht eine Notbremse: nach einigen Rücksprüngen auf denselben Stand den Lauf beenden (oder neu einordnen),
+statt endlos zu wiederholen.
+
+**Eingebaut 09.12., 21:30:** `sac_v7b` gestoppt bei 5,75 Mio. (bestes Modell weiterhin 325k, Allrounder 61). Der
+Wächter beendet das Training jetzt nach **5 Rücksprüngen in Folge** auf dieselbe Sicherung (Zähler zurück auf 0, sobald
+ein neuer ruhiger Stand gesichert wird). Im Log steht `NOTBREMSE`; `final_model` ist dann diese Sicherung, der
+Replay-Buffer wird normal gespeichert. Test mit wiederholter künstlicher Explosion (Grenze 3): nach dem 3. Rücksprung
+sauber beendet bei 5'801 von 12'000 Schritten.
+
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch
@@ -518,3 +656,11 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 20.11.2026 21:47 | `sac_v5a` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80 | terrain | final_model.zip | Runde 5: zufällige Reibung 0,25-1,2 + Stösse 80 N | [runs/sac_v5a/GEWICHTE.md](runs/sac_v5a/GEWICHTE.md) |
 | 20.11.2026 21:48 | `sac_v5b` | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | final_model.zip | Runde 5: gemischte Schwierigkeit + Lehrplan zählt sicheres Ankommen | [runs/sac_v5b/GEWICHTE.md](runs/sac_v5b/GEWICHTE.md) |
 | 20.11.2026 21:48 | `sac_v5c` | w_forward=5, w_upright=2, height_scan=1, w_clearance=1.5 | terrain | final_model.zip | Runde 5: Belohnung Fussfreiheit im Schwung (8 cm) | [runs/sac_v5c/GEWICHTE.md](runs/sac_v5c/GEWICHTE.md) |
+| 08.12.2026 08:50 | `sac_v6o` | w_forward=5, w_upright=2, height_scan=1 | terrain | final_model.zip | Runde 6 Kontrolle: ab v4a mit dessen Replay-Buffer | [runs/sac_v6o/GEWICHTE.md](runs/sac_v6o/GEWICHTE.md) |
+| 08.12.2026 08:50 | `sac_v6a` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80 | terrain | final_model.zip | Runde 6: wie v5a (Reibung 0,25-1,2 + Stösse 80 N), mit v4a-Buffer | [runs/sac_v6a/GEWICHTE.md](runs/sac_v6a/GEWICHTE.md) |
+| 08.12.2026 08:50 | `sac_v6c` | w_forward=5, w_upright=2, height_scan=1, w_clearance=1.5 | terrain | final_model.zip | Runde 6: wie v5c (Fussfreiheit 8 cm), mit v4a-Buffer (alte Rewards ohne Fussfreiheit) | [runs/sac_v6c/GEWICHTE.md](runs/sac_v6c/GEWICHTE.md) |
+| 08.12.2026 08:50 | `sac_v6b` | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | final_model.zip | Runde 6: wie v5b (gemischte Schwierigkeit + sicheres Ankommen), mit v4a-Buffer | [runs/sac_v6b/GEWICHTE.md](runs/sac_v6b/GEWICHTE.md) |
+| 09.12.2026 15:43 | `sac_v7b` (Fehlstart) | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best + Reibung 0,25-1,2 und Stösse 80 N, mit Schutz | [runs_archiv/2026-12-09_runde7_fehlstart/sac_v7b/GEWICHTE.md](runs_archiv/2026-12-09_runde7_fehlstart/sac_v7b/GEWICHTE.md) |
+| 09.12.2026 15:43 | `sac_v7a` (Fehlstart) | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best, gleiche Einstellungen, mit Schutz gegen Q-Divergenz | [runs_archiv/2026-12-09_runde7_fehlstart/sac_v7a/GEWICHTE.md](runs_archiv/2026-12-09_runde7_fehlstart/sac_v7a/GEWICHTE.md) |
+| 09.12.2026 15:57 | `sac_v7a` | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best, gleiche Einstellungen, mit Schutz gegen Q-Divergenz | [runs/sac_v7a/GEWICHTE.md](runs/sac_v7a/GEWICHTE.md) |
+| 09.12.2026 15:57 | `sac_v7b` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best + Reibung 0,25-1,2 und Stösse 80 N, mit Schutz | [runs/sac_v7b/GEWICHTE.md](runs/sac_v7b/GEWICHTE.md) |

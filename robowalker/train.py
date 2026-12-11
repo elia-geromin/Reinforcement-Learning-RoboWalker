@@ -243,6 +243,11 @@ def load_replay_buffer(model, path):
     rb = model.replay_buffer
     with np.load(path) as d:
         n = len(d["observations"])
+        obs, want = d["observations"].shape[-1], rb.observations.shape[-1]
+        if obs != want:
+            raise SystemExit(f"Replay-Buffer {path} hat {obs} Beobachtungswerte, das Modell {want}: passt nicht")
+        if n > rb.buffer_size:
+            raise SystemExit(f"Replay-Buffer {path} hat {n:,} Erfahrungen, Platz ist nur für {rb.buffer_size:,}")
         for f in _RB_FIELDS:
             getattr(rb, f)[:n] = d[f]
         rb.pos, rb.full = int(d["pos"]), bool(d["full"])
@@ -322,7 +327,215 @@ def load_expanded(algo_cls, src, env, run_dir, seed, device):
     return model, True
 
 
-class PolicyWarmupSAC(SAC):
+class StableSAC(SAC):
+    """SAC mit eigener (kleinerer) Lernrate für den Critic: critic_lr_factor x Lernrate.
+
+    Der Faktor ist ein normales Attribut und wird mit dem Modell gespeichert."""
+
+    critic_lr_factor = 1.0
+
+    def _update_learning_rate(self, optimizers):
+        super()._update_learning_rate(optimizers)
+        if self.critic_lr_factor != 1.0:
+            for g in self.critic.optimizer.param_groups:
+                g["lr"] *= self.critic_lr_factor
+
+
+def stabilize(model, critic_lr_factor=1.0, max_grad_norm=0.0):
+    """Schutz gegen Q-Divergenz (Learning 10/11), nur SAC:
+
+    1. Critic lernt langsamer als der Actor (critic_lr_factor < 1): grosse Fehler-Ausreisser verschieben die
+       Q-Werte weniger stark, der Actor jagt weniger überschätzten Aktionen nach.
+    2. Gradient Clipping (max_grad_norm > 0) für Actor und Critic: ein einzelner Batch mit riesigem TD-Fehler
+       kann die Netze nicht mehr auf einen Schlag verbiegen.
+    3. model.actor_hold_until: der Wächter (DivergenceGuard) kann den Actor nach einem Rücksprung
+       vorübergehend einfrieren.
+    Die Wrapper werden um die bestehenden optimizer.step gelegt (auch um den Feintuning-Schutz) und nicht
+    mitgespeichert.
+    """
+    if not isinstance(model, StableSAC):
+        model.__class__ = StableSAC
+    model.critic_lr_factor = float(critic_lr_factor)
+    if not hasattr(model, "actor_hold_until"):
+        model.actor_hold_until = 0
+
+    def wrap(opt, net, tag, holdable):
+        inner = opt.step
+        params = [p for g in opt.param_groups for p in g["params"]]
+
+        def step(*a, **k):
+            if holdable and model.num_timesteps < model.actor_hold_until:
+                return None
+            if max_grad_norm > 0:
+                norm = torch.nn.utils.clip_grad_norm_(params, max_grad_norm)
+                model.logger.record_mean(f"guard/{tag}_grad_norm", float(norm))
+            return inner(*a, **k)
+
+        opt.step = step
+
+    wrap(model.critic.optimizer, model.critic, "critic", holdable=False)
+    wrap(model.actor.optimizer, model.actor, "actor", holdable=True)
+    if getattr(model, "ent_coef_optimizer", None) is not None:
+        inner = model.ent_coef_optimizer.step
+        model.ent_coef_optimizer.step = (
+            lambda *a, **k: None if model.num_timesteps < model.actor_hold_until else inner(*a, **k))
+
+
+class DivergenceGuard(BaseCallback):
+    """Wächter: erkennt davonlaufende Critic-Fehler und springt auf den letzten RUHIGEN Stand zurück.
+
+    - Glättet train/critic_loss und train/actor_loss (EMA über ca. 500 Updates).
+    - Referenz = geglätteter Critic-Fehler nach den ersten `ref_updates` Lernschritten; ab dann ist der
+      Wächter scharf. Normalwert = Median der ruhigen Messpunkte (alle `every` Schritte), solange es noch
+      keine gibt, die Referenz. Ein Messpunkt gilt als ruhig, wenn der Fehler unter 2 x Normalwert liegt.
+    - Gesichert (im Speicher: Actor, Critic, Target-Critic, Entropie, Optimizer) wird NUR an ruhigen
+      Messpunkten; die erste Sicherung ist der Startstand. (Fehler 09.12.: vorher wurde vor dem ersten
+      Normalwert jeder Stand gesichert, auch ein schon explodierter.)
+    - Fehler über `factor` x Normalwert oder nicht endlich: Rücksprung auf die letzte Sicherung, Actor `hold`
+      Schritte eingefroren, Lernrate x 0,7 (höchstens bis 1e-5); nach jeder ruhigen Sicherung steigt sie
+      wieder um 5 % bis zum Ausgangswert.
+    - Freigabe-Prüfung: Kurz bevor der eingefrorene Actor frei wird, vergleicht er Critic-Fehler und
+      actor_loss (= -Q der eigenen Aktionen) mit der Referenz. Ist der Fehler über 2 x Normalwert oder hat sich
+      actor_loss um mehr als `drift` x |Referenz| verschoben (Critic passt noch nicht zur Policy, so am 09.12.:
+      -544 -> +351), bleibt der Actor weitere `hold` Schritte eingefroren (höchstens `max_extend`-mal).
+    - Notbremse: Springt er `max_same`-mal hintereinander auf dieselbe Sicherung zurück, ohne dass dazwischen
+      ein neuer ruhiger Stand gesichert wurde, beendet er das Training (Stand = diese Sicherung; final_model
+      und Replay-Buffer werden normal gespeichert). Sonst kann er sich endlos festfahren (sac_v7b, 09.12.:
+      72 Rücksprünge auf den Stand von 2,65 Mio., drei Stunden ohne Lernen).
+    Alles landet in runs/<name>/guard.log und in TensorBoard (guard/*). Der Replay-Buffer bleibt, wie er ist.
+    """
+
+    def __init__(self, run_dir, factor=4.0, every=25_000, hold=20_000, alpha=2e-3, ref_updates=5_000,
+                 drift=0.5, max_extend=4, max_same=5):
+        super().__init__()
+        self.run_dir, self.factor, self.every, self.hold, self.alpha = run_dir, factor, every, hold, alpha
+        self.ref_updates, self.drift, self.max_extend = ref_updates, drift, max_extend
+        self.max_same, self.same = max_same, 0  # Rücksprünge in Folge auf dieselbe Sicherung
+        self.stopped = False
+        self.ema = self.actor_ema = None
+        self.ref = self.actor_ref = None
+        self.updates = 0
+        self.history = []
+        self.snapshot = self.snapshot_step = None
+        self.rollbacks = self.extends = 0
+        self.quiet_until = 0
+        self.lr0 = None
+
+    @property
+    def baseline(self):
+        if self.history:
+            return float(np.median(self.history[-20:]))
+        return self.ref
+
+    def _state(self):
+        import copy
+        m = self.model
+        st = {"policy": copy.deepcopy(m.policy.state_dict()),
+              "actor_opt": copy.deepcopy(m.actor.optimizer.state_dict()),
+              "critic_opt": copy.deepcopy(m.critic.optimizer.state_dict())}
+        if getattr(m, "log_ent_coef", None) is not None:
+            st["log_ent_coef"] = m.log_ent_coef.detach().clone()
+        if getattr(m, "ent_coef_optimizer", None) is not None:
+            st["ent_opt"] = copy.deepcopy(m.ent_coef_optimizer.state_dict())
+        return st
+
+    def _restore(self, st):
+        m = self.model
+        m.policy.load_state_dict(st["policy"])
+        m.actor.optimizer.load_state_dict(st["actor_opt"])
+        m.critic.optimizer.load_state_dict(st["critic_opt"])
+        if "log_ent_coef" in st:
+            with torch.no_grad():
+                m.log_ent_coef.copy_(st["log_ent_coef"])
+        if "ent_opt" in st:
+            m.ent_coef_optimizer.load_state_dict(st["ent_opt"])
+
+    def _log(self, text):
+        line = f"{time.strftime('%d.%m.%Y %H:%M')} | Schritt {self.num_timesteps:,} | {text}"
+        print("Wächter: " + line)
+        with open(os.path.join(self.run_dir, "guard.log"), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+    def _lr(self):
+        m = self.model
+        return m.learning_rate if isinstance(m.learning_rate, float) else m.lr_schedule(1.0)
+
+    def _set_lr(self, lr):
+        self.model.learning_rate = lr
+        self.model._setup_lr_schedule()
+
+    def _on_training_start(self):
+        self.snapshot, self.snapshot_step = self._state(), self.num_timesteps
+        self.lr0 = self._lr()
+
+    def _on_step(self) -> bool:
+        m = self.model
+        vals = m.logger.name_to_value
+        v, a = vals.get("train/critic_loss"), vals.get("train/actor_loss")
+        if v is not None:
+            self.updates += 1
+            if not np.isfinite(v):
+                if self.ref is not None:
+                    self._rollback(float("inf"))
+                return not self.stopped
+            self.ema = v if self.ema is None else (1 - self.alpha) * self.ema + self.alpha * v
+            if a is not None and np.isfinite(a):
+                self.actor_ema = a if self.actor_ema is None else (1 - self.alpha) * self.actor_ema + self.alpha * a
+            if self.ref is None and self.updates >= self.ref_updates:
+                self.ref, self.actor_ref = self.ema, self.actor_ema
+                self._log(f"Referenz: Critic-Fehler {self.ref:,.0f}, actor_loss {self.actor_ref:,.0f}; Wächter scharf")
+        if self.ref is None:
+            return True
+        base = self.baseline
+        if self.ema > self.factor * base and self.num_timesteps >= self.quiet_until:
+            self._rollback(base)
+            if self.stopped:
+                return False
+        elif self.n_calls % self.every == 0 and self.num_timesteps >= self.quiet_until and self.ema < 2 * base:
+            self.snapshot, self.snapshot_step = self._state(), self.num_timesteps
+            self.same = 0
+            self.history.append(self.ema)
+            if self._lr() < self.lr0:  # nach Rücksprüngen langsam wieder auf die Ausgangs-Lernrate
+                self._set_lr(min(self._lr() * 1.05, self.lr0))
+        # Freigabe-Prüfung einen Schritt bevor der Actor frei wird
+        hold = getattr(m, "actor_hold_until", 0)
+        if hold and self.num_timesteps == hold - 1 and self.extends < self.max_extend:
+            drift = abs(self.actor_ema - self.actor_ref) / max(abs(self.actor_ref), 1.0) if self.actor_ema is not None else 0.0
+            if self.ema > 2 * self.baseline or drift > self.drift:
+                m.actor_hold_until = hold + self.hold
+                self.extends += 1
+                self._log(f"Freigabe verschoben (#{self.extends}): Critic-Fehler {self.ema:,.0f} (Normalwert "
+                          f"{self.baseline:,.0f}), actor_loss {self.actor_ema:,.0f} (Referenz {self.actor_ref:,.0f}, "
+                          f"Drift {drift:.0%}); Actor eingefroren bis {m.actor_hold_until:,}")
+        self.logger.record("guard/critic_ema", self.ema)
+        self.logger.record("guard/baseline", self.baseline)
+        self.logger.record("guard/rollbacks", self.rollbacks)
+        self.logger.record("guard/release_delays", self.extends)
+        return True
+
+    def _rollback(self, base):
+        m = self.model
+        ema = self.ema
+        self._restore(self.snapshot)
+        self.rollbacks += 1
+        m.actor_hold_until = max(getattr(m, "actor_hold_until", 0), self.num_timesteps + self.hold)
+        lr = self._lr()
+        new_lr = max(lr * 0.7, 1e-5)
+        self._set_lr(new_lr)
+        self.ema = self.baseline
+        self.actor_ema = None  # Werte aus der Explosion nicht in die Freigabe-Prüfung mitnehmen
+        self.quiet_until = self.num_timesteps + self.hold + self.every
+        self._log(f"Rücksprung #{self.rollbacks}: Critic-Fehler {ema:,.0f} > {self.factor:g} x {base:,.0f}; "
+                  f"zurück auf Stand von Schritt {self.snapshot_step:,}, Actor {self.hold:,} Schritte eingefroren, "
+                  f"Lernrate {lr:g} -> {new_lr:g}")
+        self.same += 1
+        if self.max_same and self.same >= self.max_same:
+            self.stopped = True
+            self._log(f"NOTBREMSE: {self.same} Rücksprünge in Folge auf den Stand von Schritt {self.snapshot_step:,}, "
+                      f"ohne neuen ruhigen Stand dazwischen. Training beendet (Modell = dieser Stand).")
+
+
+class PolicyWarmupSAC(StableSAC):
     """SAC, der auch in der Aufwärmphase die Policy fragt statt Zufallsaktionen zu nehmen."""
 
     def _sample_action(self, learning_starts, *args, **kwargs):
@@ -341,9 +554,12 @@ def protect_pretrained(model, actor_warmup, lr=None, learning_starts=None, fixed
     """
     model.__class__ = PolicyWarmupSAC  # Aufwärmen mit der Policy (Klasse wird nicht mitgespeichert)
 
+    # Einfrieren über model.actor_hold_until, damit der Wächter es verlängern kann (Freigabe-Prüfung)
+    model.actor_hold_until = actor_warmup
+
     def freeze(opt):
         step = opt.step
-        opt.step = lambda *a, **k: step(*a, **k) if model.num_timesteps >= actor_warmup else None
+        opt.step = lambda *a, **k: step(*a, **k) if model.num_timesteps >= model.actor_hold_until else None
 
     freeze(model.actor.optimizer)
     if getattr(model, "ent_coef_optimizer", None) is not None:
@@ -520,14 +736,27 @@ def main():
     p.add_argument("--init-from", default=None,
                    help="neuer Lauf, startet mit den Gewichten aus diesem runs/<name>-Ordner (neuester Stand) "
                         "oder einer bestimmten .zip, z. B. runs/<name>/checkpoints/model_37200000_steps.zip")
-    p.add_argument("--actor-warmup", type=int, default=300_000,
-                   help="nur --init-from (SAC): so viele Schritte lernt zuerst nur der Critic, der Actor bleibt eingefroren")
+    p.add_argument("--init-buffer", nargs="?", const="auto", default=None,
+                   help="nur --init-from (SAC): Replay-Buffer mitübernehmen. Ohne Wert der replay_buffer.npz des "
+                        "Ausgangslaufs, sonst ein Pfad zu einer .npz. Dann gilt ein kurzer Schutz "
+                        "(Standard: Actor 50'000 Schritte eingefroren, 5'000 Schritte Aufwärmen)")
+    p.add_argument("--actor-warmup", type=int, default=None,
+                   help="nur --init-from (SAC): so viele Schritte lernt zuerst nur der Critic, der Actor bleibt eingefroren "
+                        "(Standard 300'000, mit --init-buffer 50'000)")
     p.add_argument("--finetune-lr", type=float, default=1e-4,
                    help="nur --init-from: Lernrate fürs Feintuning (Training von Grund auf: 3e-4)")
-    p.add_argument("--warmup-steps", type=int, default=100_000,
-                   help="nur --init-from: so viele Schritte zuerst sammeln (mit der Policy), bevor gelernt wird")
+    p.add_argument("--warmup-steps", type=int, default=None,
+                   help="nur --init-from: so viele Schritte zuerst sammeln (mit der Policy), bevor gelernt wird "
+                        "(Standard 100'000, mit --init-buffer 5'000)")
     p.add_argument("--free-ent", action="store_true",
                    help="nur --init-from (SAC): Erkundungsstärke (ent_coef) wieder frei anpassen statt festhalten")
+    p.add_argument("--critic-lr-factor", type=float, default=None,
+                   help="SAC: Critic-Lernrate = Faktor x Lernrate (Standard neue Läufe 0.5; 1 = aus)")
+    p.add_argument("--max-grad-norm", type=float, default=None,
+                   help="SAC: Gradient Clipping für Actor und Critic (Standard neue Läufe 100; 0 = aus)")
+    p.add_argument("--guard", type=float, default=None,
+                   help="SAC-Wächter: Rücksprung auf letzten guten Stand, wenn der geglättete Critic-Fehler über "
+                        "Faktor x Normalwert steigt (Standard neue Läufe 4; 0 = aus)")
     p.add_argument("--live", action="store_true", help="Training live im MuJoCo-Fenster zeigen (macOS: mjpython)")
     p.add_argument("--live-speed", type=float, default=0.0, help="0 = max. Tempo, 1 = Echtzeit")
     p.add_argument("--video-every", type=int, default=200_000, help="alle N Schritte ein Video nach runs/<name>/videos/")
@@ -544,6 +773,26 @@ def main():
 
     if args.resume and args.init_from:
         p.error("--resume und --init-from schliessen sich aus")
+    # Schutz gegen Q-Divergenz (Learning 11). Neue Läufe: an. Ältere Läufe beim Fortsetzen: wie in config.json
+    # (dort fehlt er = aus), ausser er wird beim Aufruf ausdrücklich gesetzt.
+    stab_new, stab_off = {"critic_lr_factor": 0.5, "max_grad_norm": 100.0, "guard": 4.0}, \
+        {"critic_lr_factor": 1.0, "max_grad_norm": 0.0, "guard": 0.0}
+    if args.resume:
+        _cfg = json.load(open(os.path.join(os.path.abspath(args.resume), "config.json")))
+        for k in stab_new:
+            if getattr(args, k) is None:
+                setattr(args, k, _cfg.get(k, stab_off[k]))
+    else:
+        for k in stab_new:
+            if getattr(args, k) is None:
+                setattr(args, k, stab_new[k])
+    if args.init_buffer and not args.init_from:
+        p.error("--init-buffer geht nur zusammen mit --init-from")
+    # Mit übernommenem Replay-Buffer passt der Critic schon zu den Daten (Learning 10): kurzer Schutz genügt.
+    if args.actor_warmup is None:
+        args.actor_warmup = 50_000 if args.init_buffer else 300_000
+    if args.warmup_steps is None:
+        args.warmup_steps = 5_000 if args.init_buffer else 100_000
     if args.resume and args.reward:
         p.error("--reward geht nicht mit --resume: ein Lauf behält seine Gewichte (aus config.json)")
     torch.set_num_threads(args.threads)
@@ -563,7 +812,7 @@ def main():
         # laufenden Versuch.
         reward = cfg.get("reward_weights") or cfg.get("reward", {})
         args.note = args.note or cfg.get("note", "")
-        for k in ("actor_warmup", "finetune_lr", "warmup_steps", "free_ent", "eval_mix"):
+        for k in ("actor_warmup", "finetune_lr", "warmup_steps", "free_ent", "eval_mix", "init_buffer"):
             if k in cfg:
                 setattr(args, k, cfg[k])
     else:
@@ -631,6 +880,22 @@ def main():
             env = VecNormalize.load(vn, env.venv)  # Normalisierung weiterverwenden und weiter anpassen
             env.training = True
         model, expanded = load_expanded(algo_cls, src, env, run_dir, args.seed, args.device)
+        if args.init_buffer:
+            if args.algo != "sac" or expanded:
+                raise SystemExit("--init-buffer nur für SAC und nur ohne Netz-Erweiterung (gleiche Beobachtung)")
+            if args.init_buffer == "auto":
+                args.init_buffer = os.path.join(init_source(args.init_from)[2], REPLAY_BUFFER)
+            args.init_buffer = os.path.abspath(args.init_buffer)
+            if not os.path.exists(args.init_buffer):
+                raise SystemExit(f"Kein Replay-Buffer unter {args.init_buffer} (liegt nicht in Git: vom Rechner "
+                                 f"des Ausgangslaufs kopieren)")
+            print(f"Replay-Buffer übernommen ({load_replay_buffer(model, args.init_buffer):,} Erfahrungen "
+                  f"aus {os.path.relpath(args.init_buffer, HERE)})")
+            # config.json wurde schon geschrieben: aufgelösten Pfad nachtragen
+            cfg_path = os.path.join(run_dir, "config.json")
+            c = json.load(open(cfg_path))
+            c["init_buffer"] = args.init_buffer
+            json.dump(c, open(cfg_path, "w"), indent=2)
         if args.algo == "sac":
             protect_pretrained(model, args.actor_warmup, args.finetune_lr, args.warmup_steps, not args.free_ent)
             print(f"Feintuning geschützt: Aufwärmen {args.warmup_steps} Schritte mit der übernommenen Policy, "
@@ -641,11 +906,17 @@ def main():
     else:
         model = build_model(args.algo, env, run_dir, args.seed, args.device)
 
+    if args.algo == "sac" and (args.critic_lr_factor != 1.0 or args.max_grad_norm > 0 or args.guard > 0):
+        stabilize(model, args.critic_lr_factor, args.max_grad_norm)
+        print(f"Schutz gegen Q-Divergenz: Critic-Lernrate x{args.critic_lr_factor:g}, Gradient Clipping "
+              f"{args.max_grad_norm:g}" + (f", Wächter (Rücksprung ab {args.guard:g} x Normalwert)" if args.guard > 0 else ""))
+
     eval_every = max(args.eval_every // n_envs, 1)
     callbacks = CallbackList(([LiveViewCallback(args.live_speed)] if args.live else []) + [
         WalkStatsCallback(),
         SaveLatest(run_dir, every=max(20_000 // n_envs, 1)),
         *([SaveReplayBuffer(run_dir, every=100_000)] if args.algo == "sac" else []),
+        *([DivergenceGuard(run_dir, factor=args.guard)] if args.algo == "sac" and args.guard > 0 else []),
         *([] if args.no_video else [ProgressVideo(run_dir, every=args.video_every, scene=args.scene, reward=full)]),
         CheckpointCallback(save_freq=max(200_000 // n_envs, 1), save_path=os.path.join(run_dir, "checkpoints"),
                            name_prefix="model", save_vecnormalize=True),

@@ -277,6 +277,19 @@ der übernommene Bot selbst Erfahrung (statt Zufallsaktionen), die ersten 300'00
 der Critic, die Lernrate ist 1e-4 und die Erkundungsstärke bleibt fest. Ohne das verlernte der Bot
 das Gehen innert weniger tausend Schritte (siehe `EXPERIMENTE.md`, Runde 4, Fehlstart, und Learning 9).
 Dasselbe gilt für `--resume`, wenn der Replay-Buffer fehlt (z. B. Lauf aus Git auf einem anderen Rechner).
+Mit `--init-buffer` kommt der Replay-Buffer des Ausgangslaufs mit (`replay_buffer.npz`, nicht in Git);
+dann genügen 5'000 Schritte Aufwärmen und 50'000 Schritte eingefrorener Actor (Runde 6, Learning 10).
+
+**Schutz gegen Q-Divergenz** (SAC, Standard bei neuen Läufen, Learning 11): Der Critic lernt mit halber
+Lernrate (`--critic-lr-factor 0.5`), Gradienten von Actor und Critic werden auf Norm 100 begrenzt
+(`--max-grad-norm 100`), und ein Wächter (`--guard 4`) springt auf den letzten guten Stand zurück, wenn der
+geglättete Critic-Fehler über das 4-Fache seines Normalwerts steigt: Actor 20'000 Schritte eingefroren,
+Lernrate x 0,7 (erholt sich danach langsam). Gesichert werden nur ruhige Stände. Vor der Freigabe eines
+eingefrorenen Actors prüft er, ob der Critic schon zur Policy passt (`actor_loss` stabil), und verlängert sonst
+das Einfrieren. Springt er 5-mal in Folge auf denselben Stand zurück, ohne dass ein neuer ruhiger Stand
+dazukommt, zieht er die Notbremse und beendet das Training sauber (Learning 13). Achtung bei `--init-buffer`: Der Buffer muss zum Startstand passen (Learning 12). Rücksprünge stehen in `runs/<name>/guard.log` und in
+TensorBoard unter `guard/`. Je mit `0` bzw. `1` abschaltbar. Ältere Läufe setzen beim `--resume` ohne diese
+Schutzwerte fort, ausser sie werden beim Aufruf angegeben.
 
 **Allrounder-Optionen** (Runde 5, alle über `--reward`, standardmässig aus): `friction_min=0.25`
 (zufällige Reibung bis `friction_max`), `push_force=80` (Stösse in N), `level_mix=0.3` (gemischte
@@ -284,7 +297,7 @@ Gelände-Schwierigkeit), `curr_safe=1` (Lehrplan zählt sicheres Ankommen), `w_c
 (Fussfreiheit im Schwung). `--eval-mix` wählt `best_model` über einen Mix aus Schwierigkeit und Reibung.
 
 `--init-from` übernimmt die Gewichte (bei PPO auch die Normalisierung), beginnt
-aber mit eigenem Ordner, Schrittzähler 0 und leerem Replay-Buffer. Der
+aber mit eigenem Ordner, Schrittzähler 0 und leerem Replay-Buffer (ausser mit `--init-buffer`). Der
 ursprüngliche Lauf bleibt unverändert. Danach funktioniert `--resume` wie gewohnt.
 
 Ein Modell ohne Feintuning in einer anderen Szene testen (Übertragbarkeit):
