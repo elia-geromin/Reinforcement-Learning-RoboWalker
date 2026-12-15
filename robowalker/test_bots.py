@@ -29,9 +29,8 @@ from datetime import datetime
 import gymnasium as gym
 import numpy as np
 from stable_baselines3 import PPO, SAC
-from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-from robowalker_env import RoboWalkerEnv, make_env, reward_from_run
+from robowalker_env import load_vecnormalize, RoboWalkerEnv, make_env, reward_from_run
 from scenes import PARCOURS_SECTIONS, SCENES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,7 +51,7 @@ def load(run_dir, which):
     vn_path = os.path.join(run_dir, f"{which}_vecnormalize.pkl")
     vecnorm = None
     if os.path.exists(vn_path):
-        vecnorm = VecNormalize.load(vn_path, DummyVecEnv([make_env]))
+        vecnorm = load_vecnormalize(vn_path)
         vecnorm.training, vecnorm.norm_reward = False, False
     return model, vecnorm
 

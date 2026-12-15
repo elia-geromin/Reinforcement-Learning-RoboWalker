@@ -60,6 +60,9 @@ class WalkStatsCallback(BaseCallback):
                     self.logger.record_mean("terrain/episode_level", info.get("episode_level", info["terrain_level"]))
                 if "friction" in info:
                     self.logger.record_mean("terrain/friction", info["friction"])
+                if "drill" in info:  # Runde 8: Distanz in Hindernis-Übungen getrennt
+                    key = "drill" if info["drill"] else "normal"
+                    self.logger.record_mean(f"terrain/{key}_distance_x", info.get("x_position", 0.0))
             if "x_velocity" in info:
                 self.logger.record_mean("walk/x_velocity", info["x_velocity"])
             if info.get("r_clearance"):
@@ -197,7 +200,7 @@ class ProgressVideo(BaseCallback):
         try:
             import imageio
             if self.env is None:
-                self.env = RoboWalkerEnv(scene=self.scene, **self.reward, **terrain_fixed(self.scene),
+                self.env = RoboWalkerEnv(scene=self.scene, **{**self.reward, "rsi": 0.0}, **terrain_fixed(self.scene),
                                          render_mode="rgb_array", width=512, height=384)  # durch 16 teilbar (ffmpeg)
             vn = self.model.get_vec_normalize_env()
             obs, _ = self.env.reset(seed=self.seed)
@@ -618,19 +621,20 @@ EVAL_MIX_FRICTION = (0.9, 0.5, 0.9, 0.3, 1.1, 0.9, 0.6, 0.9)
 
 
 def eval_kwargs(scene, reward, eval_mix):
-    kw = {"scene": scene, **(reward or {})}
+    kw = {"scene": scene, **(reward or {}), "rsi": 0.0}
     if not eval_mix:
         return {**kw, **terrain_fixed(scene)}
-    kw.update(push_force=0.0, level_mix=0.0, friction_cycle=EVAL_MIX_FRICTION)
+    kw.update(push_force=0.0, level_mix=0.0, drill_mix=0.0, friction_cycle=EVAL_MIX_FRICTION)
     if scene == "terrain":
         kw["terrain_cycle"] = EVAL_MIX_LEVELS
     return kw
 
 
-def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=None, eval_mix=False):
+def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=None, eval_mix=False,
+               one_process=False):
     monitor_dir = os.path.join(run_dir, "monitor")
     os.makedirs(monitor_dir, exist_ok=True)
-    vec_cls = SubprocVecEnv if (n_envs > 1 and not live) else DummyVecEnv  # live: Env im Hauptprozess
+    vec_cls = SubprocVecEnv if (n_envs > 1 and not live and not one_process) else DummyVecEnv  # live: Env im Hauptprozess
     env = make_vec_env(
         make_env, n_envs=n_envs, seed=seed, vec_env_cls=vec_cls, env_kwargs={"scene": scene, **(reward or {})},
         monitor_dir=monitor_dir, monitor_kwargs={"info_keywords": ("x_position",), "override_existing": False},  # --resume: anhängen
@@ -643,7 +647,7 @@ def build_envs(algo, n_envs, run_dir, seed, live=False, scene="flat", reward=Non
     return env, eval_env
 
 
-def build_model(algo, env, run_dir, seed, device):
+def build_model(algo, env, run_dir, seed, device, ppo=None):
     tb = os.path.join(run_dir, "tb")
     if algo == "sac":
         return SAC(
@@ -654,15 +658,14 @@ def build_model(algo, env, run_dir, seed, device):
             policy_kwargs=dict(net_arch=[256, 256]),
             tensorboard_log=tb, seed=seed, device=device, verbose=1,
         )
-    return PPO(
-        "MlpPolicy", env,
+    return PPO("MlpPolicy", env, **(dict(
         learning_rate=3e-4, n_steps=1024, batch_size=512, n_epochs=10,
         gamma=0.99, gae_lambda=0.95, clip_range=0.2, ent_coef=0.0,
         vf_coef=0.5, max_grad_norm=0.5,
         policy_kwargs=dict(net_arch=dict(pi=[256, 256], vf=[256, 256]),
                            activation_fn=torch.nn.ReLU, log_std_init=-1.0),
         tensorboard_log=tb, seed=seed, device=device, verbose=1,
-    )
+    ) | (ppo or {})))
 
 
 def write_weights_md(run_dir, args, reward, n_envs):
@@ -764,6 +767,10 @@ def main():
     p.add_argument("--reward", default=None,
                    help="Reward-Variante, z.B. 'w_arm=0.15,w_air=5'. Nicht genannte Gewichte = Standard. "
                         f"Möglich: {', '.join(REWARD_DEFAULTS)}")
+    p.add_argument("--one-process", action="store_true",
+                   help="alle Umgebungen im Hauptprozess statt je ein Prozess (schneller, wenn mehrere PPO-Läufe parallel laufen)")
+    p.add_argument("--ppo-steps", type=int, default=None, help="PPO: Schritte pro Umgebung und Update (Standard 1024)")
+    p.add_argument("--ppo-target-kl", type=float, default=None, help="PPO: Update abbrechen, wenn sich die Policy stärker ändert")
     p.add_argument("--eval-mix", action="store_true",
                    help="Allrounder-Auswertung: 8 Episoden über Schwierigkeit 0..0,7 und Reibung 0,3..1,1 (bestimmt best_model)")
     p.add_argument("--note", default="", help="kurze Beschreibung der Variante (landet in GEWICHTE.md)")
@@ -812,7 +819,7 @@ def main():
         # laufenden Versuch.
         reward = cfg.get("reward_weights") or cfg.get("reward", {})
         args.note = args.note or cfg.get("note", "")
-        for k in ("actor_warmup", "finetune_lr", "warmup_steps", "free_ent", "eval_mix", "init_buffer"):
+        for k in ("actor_warmup", "finetune_lr", "warmup_steps", "free_ent", "eval_mix", "init_buffer", "one_process"):
             if k in cfg:
                 setattr(args, k, cfg[k])
     else:
@@ -838,7 +845,7 @@ def main():
         log_experiment(run_dir, args, reward)
 
     env, eval_env = build_envs(args.algo, n_envs, run_dir, args.seed, live=args.live, scene=args.scene, reward=full,
-                               eval_mix=args.eval_mix)
+                               eval_mix=args.eval_mix, one_process=args.one_process)
     algo_cls = SAC if args.algo == "sac" else PPO
 
     if args.resume:
@@ -904,7 +911,11 @@ def main():
         print(f"Starte mit Gewichten aus {os.path.relpath(src, HERE)} in Szene '{args.scene}'"
               + (f" – Netz erweitert auf {env.observation_space.shape[0]} Eingänge (neue Gewichte = 0)" if expanded else ""))
     else:
-        model = build_model(args.algo, env, run_dir, args.seed, args.device)
+        # Viele Umgebungen: Datenmenge pro Update gleich halten statt mit n_envs wachsen zu lassen
+        ppo = {"n_steps": args.ppo_steps} if args.ppo_steps else {}
+        if args.ppo_target_kl:
+            ppo["target_kl"] = args.ppo_target_kl
+        model = build_model(args.algo, env, run_dir, args.seed, args.device, ppo)
 
     if args.algo == "sac" and (args.critic_lr_factor != 1.0 or args.max_grad_norm > 0 or args.guard > 0):
         stabilize(model, args.critic_lr_factor, args.max_grad_norm)

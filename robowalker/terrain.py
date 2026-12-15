@@ -16,6 +16,11 @@ aneinandergereihte Abschnitte:
 Die Schwierigkeit `level` (0 = ganz flach, 1 = schwer) skaliert alle Höhen und Steigungen linear
 (bei 1: Steine bis 6 cm, Rampen bis 15°, Stufen bis 15 cm, Balken bis 12 cm). Im Training steigt
 sie automatisch, sobald der Bot weit genug kommt (Lehrplan / Curriculum, siehe RoboWalkerEnv).
+
+Hindernis-Übung (`drill=True`, Runde 8): mehr Treppen und Balken (Anteile DRILL_P), und deren Höhe hängt nicht
+vom Lehrplan ab, sondern von `obstacle_level` (in der Umgebung zufällig 0,35–0,9: Stufen ca. 3–13 cm, Balken
+ca. 2–11 cm). Steine und Rampen bleiben auf `level`. Grund: Bei Lehrplan 0,3 sah der Bot nie Stufen über
+4,5 cm, Treppe (8 cm) und Parcours (6 cm, Balken bis 10 cm) im Allrounder-Test aber schon.
 """
 
 import numpy as np
@@ -35,9 +40,17 @@ XS = np.linspace(X0, X1, NCOL)
 YS = np.linspace(-HALF_Y, HALF_Y, NROW)
 
 
-def generate(rng: np.random.Generator, level: float) -> np.ndarray:
+KINDS = ["flat", "rough", "slope", "stairs", "bar"]
+NORMAL_P = [0.15, 0.25, 0.2, 0.3, 0.1]
+DRILL_P = [0.15, 0.1, 0.1, 0.45, 0.2]
+
+
+def generate(rng: np.random.Generator, level: float, drill: bool = False,
+             obstacle_level: float | None = None) -> np.ndarray:
     """Höhen (m) als Array [NROW, NCOL]; 0 = Höhe des Startbodens."""
     d = float(np.clip(level, 0.0, 1.0))
+    d_obst = d if obstacle_level is None else float(np.clip(obstacle_level, 0.0, 1.0))
+    probs = DRILL_P if drill else NORMAL_P
     h = np.zeros((NROW, NCOL))
     x, base = START_FLAT, 0.0
 
@@ -45,7 +58,7 @@ def generate(rng: np.random.Generator, level: float) -> np.ndarray:
         return (XS >= a) & (XS < b)
 
     while x < X1:
-        kind = rng.choice(["flat", "rough", "slope", "stairs", "bar"], p=[0.15, 0.25, 0.2, 0.3, 0.1])
+        kind = rng.choice(KINDS, p=probs)
         # hoch oder runter? Nicht aus dem Höhenbereich laufen
         up = rng.random() < (0.5 if abs(base) < 0.4 else (0.15 if base > 0 else 0.85))
         sign = 1.0 if up else -1.0
@@ -73,7 +86,7 @@ def generate(rng: np.random.Generator, level: float) -> np.ndarray:
             base += sign * np.tan(angle) * length
         elif kind == "stairs":
             n = int(rng.integers(3, 9))
-            step = rng.uniform(0.5, 1.0) * 0.15 * d
+            step = rng.uniform(0.5, 1.0) * 0.15 * d_obst
             depth = rng.uniform(0.30, 0.45)
             if abs(base + sign * n * step) > 0.8 * Z_RANGE:
                 sign = -sign
@@ -83,7 +96,7 @@ def generate(rng: np.random.Generator, level: float) -> np.ndarray:
             length = n * depth
         else:  # bar
             width = rng.uniform(0.10, 0.20)
-            bar_h = rng.uniform(0.5, 1.0) * 0.12 * d
+            bar_h = rng.uniform(0.5, 1.0) * 0.12 * d_obst
             h[:, cols(x, x + 1.0)] = base
             h[:, cols(x + 0.4, x + 0.4 + width)] = base + bar_h
             length = 1.0

@@ -22,10 +22,9 @@ import time
 
 import gymnasium as gym
 from stable_baselines3 import PPO, SAC
-from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
 from live_view import LiveViewer
-from robowalker_env import RoboWalkerEnv, make_env, reward_from_run
+from robowalker_env import load_vecnormalize, RoboWalkerEnv, make_env, reward_from_run
 from scenes import SCENES
 
 
@@ -45,7 +44,7 @@ def load(run_dir, which):
     model = cls.load(model_path, device="cpu")
     vecnorm = None
     if os.path.exists(vn_path):
-        vecnorm = VecNormalize.load(vn_path, DummyVecEnv([make_env]))
+        vecnorm = load_vecnormalize(vn_path)
         vecnorm.training = False
     return model, vecnorm, os.path.getmtime(model_path)
 

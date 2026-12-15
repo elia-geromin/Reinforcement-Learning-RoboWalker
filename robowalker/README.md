@@ -166,6 +166,17 @@ Ein Lauf erzeugt unter `runs/<name>/` unter anderem:
 - bei SAC `replay_buffer.npz` zum Fortsetzen
 - bei PPO zusätzlich `vecnormalize.pkl`
 
+### Menschlicher Gang (seit 15.12.2026)
+
+`ppo_mensch_c` geht wie ein Mensch (flacher Boden). Er ahmt eine Referenzbewegung nach (`gangreferenz.py`),
+trainiert mit PPO in ca. 50 Minuten. Aufbau, Messwerte und Grenzen: `EXPERIMENTE.md`, „Menschlicher Gang“.
+
+```bash
+mjpython watch.py runs/ppo_mensch_c --model best      # live ansehen
+python gangbild.py runs/ppo_mensch_c                  # Gang messen und mit Richtwerten für Menschen vergleichen
+./start_mensch.sh ppo_mensch_c                        # trainieren (nochmals = fortsetzen)
+```
+
 ## Live zusehen
 
 Auf macOS braucht das Live-Fenster `mjpython` statt `python` (wird mit `mujoco`
@@ -295,6 +306,9 @@ Schutzwerte fort, ausser sie werden beim Aufruf angegeben.
 (zufällige Reibung bis `friction_max`), `push_force=80` (Stösse in N), `level_mix=0.3` (gemischte
 Gelände-Schwierigkeit), `curr_safe=1` (Lehrplan zählt sicheres Ankommen), `w_clearance=1.5`
 (Fussfreiheit im Schwung). `--eval-mix` wählt `best_model` über einen Mix aus Schwierigkeit und Reibung.
+Seit Runde 8: `drill_mix=0.3` (Anteil Hindernis-Übungen: mehr Treppen und Balken, Höhe zufällig 0,35–0,9
+statt Lehrplan-Stufe, also Stufen bis ca. 13 cm; zählen nicht für den Lehrplan, in Eval und Tests aus).
+TensorBoard: `terrain/drill_distance_x` und `terrain/normal_distance_x`.
 
 `--init-from` übernimmt die Gewichte (bei PPO auch die Normalisierung), beginnt
 aber mit eigenem Ordner, Schrittzähler 0 und leerem Replay-Buffer (ausser mit `--init-buffer`). Der

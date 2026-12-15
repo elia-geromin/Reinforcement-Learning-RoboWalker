@@ -21,9 +21,8 @@ import os
 import gymnasium as gym
 import numpy as np
 from stable_baselines3 import PPO, SAC
-from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-from robowalker_env import RoboWalkerEnv, make_env, reward_from_run
+from robowalker_env import load_vecnormalize, RoboWalkerEnv, make_env, reward_from_run
 from scenes import SCENES
 
 
@@ -51,7 +50,7 @@ def load_policy(run_dir, which, checkpoint):
     model = cls.load(model_path, device="cpu")
     vecnorm = None
     if os.path.exists(vn_path):
-        vecnorm = VecNormalize.load(vn_path, DummyVecEnv([make_env]))
+        vecnorm = load_vecnormalize(vn_path)
         vecnorm.training = False
         vecnorm.norm_reward = False
     print(f"Modell: {model_path}" + (f"  (+ {os.path.basename(vn_path)})" if vecnorm else ""))

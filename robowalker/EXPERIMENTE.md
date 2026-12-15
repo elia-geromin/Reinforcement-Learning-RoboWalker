@@ -36,6 +36,8 @@ Rewards verschiedener Varianten sind **nicht vergleichbar**. Verglichen wird üb
 | `sac_v3b` | v2.1 | `w_upright=2` | 40,8 Mio. | archiviert, gestoppt 18.11. | best_model (19,7 Mio.): 1,26 m/s, 100 % ohne Sturz, Ø 25,3 m. Danach Plateau, final steht nur noch (0,02 m/s) | [archiv/2026-11-18_reward_v2.1b_sac_v3b/GEWICHTE.md](archiv/2026-11-18_reward_v2.1b_sac_v3b/GEWICHTE.md) |
 | `sac_v3f` | v2.1 | `w_upright=2`, `w_healthy=2` | 21,0 Mio. | läuft | best_model (20,6 Mio.): 1,26 m/s, 90 % ohne Sturz; beugt als einziger ein Knie deutlich (rechts 26°) | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
 | `sac_v3g` | v2.1 | `w_upright=2`, `w_healthy=2`, `w_knee=1` | 20,9 Mio. | archiviert, gestoppt 18.11. | Knie-Term wirkt nicht (`r_knee` ≈ 0,01, Knie gestreckt). best_model (8,7 Mio.): 1,28 m/s, 70 % ohne Sturz; latest 0,66 m/s, dreht vom Kurs ab | [archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md](archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md) |
+| `ppo_mensch_c` | Imitation | siehe „Menschlicher Gang“ | 15 Mio. | fertig, **bester menschlicher Gang** | best (10,7 Mio.): 1,19 m/s, 100 % ohne Sturz (60 Versuche), 2,0 Schritte/s à 0,60 m, Knie 57° | [runs/ppo_mensch_c/GEWICHTE.md](runs/ppo_mensch_c/GEWICHTE.md) |
+| `ppo_mensch_a`, `ppo_mensch_b` | Imitation | siehe „Menschlicher Gang“ | je 15 Mio. | fertig | best: gleicher Gang, aber 10 % bzw. 15 % Stürze beim Anlaufen | [runs/ppo_mensch_a/GEWICHTE.md](runs/ppo_mensch_a/GEWICHTE.md) |
 
 ## Reward-Versionen
 
@@ -51,6 +53,7 @@ Was wir aus den bisherigen Läufen gelernt haben (neueste zuerst):
 
 | # | Learning | Belegt durch |
 |---|---|---|
+| 14 | **Menschlich gehen lernt er durch Vormachen, nicht durch Einzel-Belohnungen.** Mit Referenzbewegung, Schrittuhr, PD-Regler und PPO (16 Umgebungen) geht er nach ca. 10 Minuten mit 2 Schritten/s und gebeugten Knien. Stürze gibt es auf flachem Boden fast nur in den ersten rund 4 s nach dem Start aus dem Stand; Training mit Stössen und wechselnder Reibung (`ppo_mensch_c`) ergab den einzigen Stand ohne Sturz. Der letzte Stand ist in allen drei Läufen schlechter als `best_model`. | `ppo_mensch_a/b/c` |
 | 10 | **Ohne Replay-Buffer nicht feintunen, auch nicht mit langem Einfrieren.** Nach 300'000 Schritten mit eingefrorenem Actor divergierten beim Freigeben die Q-Werte in allen vier Läufen (Critic-Fehler ×1'000 und mehr), und die Bots fielen von 12–15 s auf unter 2 s pro Versuch. Der Critic kennt dann nur die Aktionen der alten Policy. | Runde 5, `sac_v5o/a/b/c` |
 | 8 | **Feintuning ist empfindlich.** Mit Zufallsdaten, voller Lernrate oder zu schwerem Einstieg ist ein guter Bot in wenigen tausend Schritten verdorben. | Runde 4, Fehlstart |
 | 9 | **Der Replay-Buffer ist Teil des Lernstands.** Fortsetzen ohne ihn liess alle vier Mac-Läufe kurz nach Lernbeginn umfallen. | Bewertung 20.11. |
@@ -619,6 +622,74 @@ ein neuer ruhiger Stand gesichert wird). Im Log steht `NOTBREMSE`; `final_model`
 Replay-Buffer wird normal gespeichert. Test mit wiederholter künstlicher Explosion (Grenze 3): nach dem 3. Rücksprung
 sauber beendet bei 5'801 von 12'000 Schritten.
 
+## Runde 8: ab v7b best mit Hindernis-Übung (vorbereitet 11.12.2026, Mac)
+
+**Warum:** Treppe (ca. 10) und Parcours (ca. 35) sind bei allen Bots die grossen Lücken im Allrounder. Der Grund:
+Der Lehrplan blieb bei ca. 0,3 stehen, und dort sind Stufen im Zufallsgelände höchstens 4,5 cm hoch (Balken 3,6
+cm). Die Test-Treppe hat 8 cm, der Parcours 6 cm und Balken bis 10 cm: Der Bot hat solche Hindernisse nie
+gesehen.
+
+**Neu: `drill_mix`** (`robowalker_env.py`, `terrain.py`): Dieser Anteil der Trainings-Episoden ist eine
+Hindernis-Übung. Darin gibt es mehr Treppen (45 % statt 30 % der Abschnitte) und Balken (20 % statt 10 %), deren
+Höhe nicht vom Lehrplan abhängt, sondern zufällig 0,35–0,9 ist (Stufen ca. 3–13 cm). Steine und Rampen bleiben
+auf Lehrplan-Stufe. Übungs-Episoden zählen nicht für den Lehrplan; Eval (`--eval-mix`) und `allround.py` sind
+unverändert. Kurztest: normales Gelände (Stufe 0,3) max. 5,8-cm-Kanten, Übung 47 % der Kanten ≥ 6 cm.
+
+| Lauf | Änderung gegenüber v7b | Frage |
+|---|---|---|
+| `sac_v8a` | + Hindernis-Übung 30 % | Lernt er Treppen, ohne das übrige Können zu verlieren? |
+| `sac_v8b` | + Hindernis-Übung 50 % | Hilft mehr Übung mehr, oder leidet der Rest? |
+
+Start bei `sac_v7b` best (0,33 Mio., Allrounder 61) mit dem Buffer von `sac_v4a` (wie Runde 7; v7b best hatte
+zu ca. 70 % diese Erfahrungen im Buffer), Schutz mit Notbremse. Die Läufe enden von selbst nach **1,5 Mio.**
+Schritten, da Bestwerte bisher nur in der ersten Million entstanden.
+Start: `./start_runde8.sh sac_v8a` (Mac; nochmals aufrufen = fortsetzen) bzw. `.\start_runde8.ps1 sac_v8a` (PC).
+Erfolg = Treppe und Parcours im Allrounder klar über 10 bzw. 35, Gesamt über 61. Da `best_model` über das Eval
+ohne Treppen gewählt wird, auch `latest_model` und Checkpoints mit `allround.py` prüfen.
+
+## Menschlicher Gang: Imitation mit PPO (15.12.2026)
+
+**Ziel:** gehen wie ein Mensch statt trippeln mit gestreckten Knien (Learning 7). Start frisch, ohne alte Gewichte.
+
+- **Referenz** (`gangreferenz.py`): Gelenkwinkel über einen Schrittzyklus, von Hand gerundete Richtwerte aus der
+  Ganganalyse (keine Messdaten einer Person). 1,0 s pro Doppelschritt, ca. 1,18 m/s.
+- **Aktion** = Abweichung vom Referenzwinkel; ein PD-Regler rechnet daraus Drehmomente mit den bisherigen Motorgrenzen.
+- **Beobachtung** + 2 Werte (sin/cos der Gangphase). **Reward** + `w_pose`, `w_jvel`, `w_phase`.
+- **Start** im Training zu 70 % mitten im Gehen (`rsi`), in allen Tests immer im Stand.
+- **PPO** mit 16 Umgebungen in einem Prozess: ca. 5'000 Schritte/s pro Lauf bei vier Läufen parallel, 15 Mio. in ca. 50 min.
+
+Start: `./start_mensch.sh ppo_mensch_c` (nochmals aufrufen = fortsetzen). Messen: `python gangbild.py runs/ppo_mensch_c`.
+
+| Lauf | Variante |
+|---|---|
+| `ppo_mensch_a` | nahe an der Referenz (`w_pose=3`) |
+| `ppo_mensch_b` | lockere Referenz (`w_pose=1.5`), doppelte Kraft-Strafe |
+| **`ppo_mensch_c`** | wie a + Reibung 0,4–1,2 und Stösse 80 N |
+| `ppo_mensch_d` | Zufallsgelände mit Höhenkarte und Lehrplan (lief bei dieser Auswertung noch) |
+
+**Ergebnis** (`best_model`, flach; Stürze: 60 Versuche à 20 s, Gang: 10 Versuche, ohne die ersten 3 s):
+
+| | a (13,3 Mio.) | b (11,5 Mio.) | **c (10,7 Mio.)** | `sac_v3e` best* | Mensch (Richtwert) |
+|---|---|---|---|---|---|
+| ohne Sturz | 90 % | 85 % | **100 %** | 100 %* | 100 % |
+| Tempo | 1,19 m/s | 1,17 m/s | 1,19 m/s | 1,34 m/s | 1,2–1,4 |
+| Schritte/s | 2,0 | 2,0 | 2,0 | 5,8 | 1,8–2,0 |
+| Schrittlänge | 0,60 m | 0,59 m | 0,60 m | 0,23 m | 0,6–0,75 |
+| Knie-Umfang l / r | 55° / 58° | 59° / 57° | 56° / 58° | 12° / 22° | ca. 60° |
+| Arm-Umfang | 43° | 50° | 45° | 14° | 20–40° |
+| Doppelstand | 19 % | 21 % | 20 % | 0 % | 20–25 % |
+| Flugphase | 0 % | 0 % | 0 % | 18 % | 0 % |
+| Unterschied links/rechts (Schritt) | 4 % | 3 % | 10 % | – | < 5 % |
+
+*`sac_v3e` nur 3 Versuche.
+
+Härtetest `ppo_mensch_c` best (je 20 Versuche): 60 s flach 20/20 ohne Sturz, Stösse 80 N 19/20, Stösse 150 N 15/20,
+Reibung 0,4 18/20, Reibung 0,25 (Eis) 7/20, **Steine (`rough`) 0/20 und Treppe 0/20**.
+
+Letzter Stand (`final_model`, 60 Versuche): a 27, b 51, c 8 Stürze. Darum immer `best_model` verwenden.
+Offen: Gelände, Arme schwingen etwas zu weit, c tritt links/rechts etwas ungleich. Tempo und Schrittlänge liegen
+am unteren Rand, weil die Referenz mit 1,18 m/s geht.
+
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch
@@ -664,3 +735,10 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 09.12.2026 15:43 | `sac_v7a` (Fehlstart) | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best, gleiche Einstellungen, mit Schutz gegen Q-Divergenz | [runs_archiv/2026-12-09_runde7_fehlstart/sac_v7a/GEWICHTE.md](runs_archiv/2026-12-09_runde7_fehlstart/sac_v7a/GEWICHTE.md) |
 | 09.12.2026 15:57 | `sac_v7a` | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best, gleiche Einstellungen, mit Schutz gegen Q-Divergenz | [runs/sac_v7a/GEWICHTE.md](runs/sac_v7a/GEWICHTE.md) |
 | 09.12.2026 15:57 | `sac_v7b` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best + Reibung 0,25-1,2 und Stösse 80 N, mit Schutz | [runs/sac_v7b/GEWICHTE.md](runs/sac_v7b/GEWICHTE.md) |
+| 11.12.2026 09:18 | `zz_drilltest` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1, drill_mix=0.5 | terrain | best_model.zip | - | [runs/zz_drilltest/GEWICHTE.md](runs/zz_drilltest/GEWICHTE.md) |
+| 11.12.2026 09:18 | `sac_v8b` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1, drill_mix=0.5 | terrain | best_model.zip | Runde 8: ab v7b best + Hindernis-Übung 50 % | [runs/sac_v8b/GEWICHTE.md](runs/sac_v8b/GEWICHTE.md) |
+| 11.12.2026 09:18 | `sac_v8a` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1, drill_mix=0.3 | terrain | best_model.zip | Runde 8: ab v7b best + Hindernis-Übung 30 % | [runs/sac_v8a/GEWICHTE.md](runs/sac_v8a/GEWICHTE.md) |
+| 15.12.2026 21:05 | `ppo_mensch_d` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, level_mix=0.3, curr_safe=1, gait_ref=1, action_scale=0.6, w_pose=2, w_jvel=0.25, w_phase=0.5, rsi=0.7 | terrain | - | Mensch: auf Zufallsgelände mit Höhenkarte und Lehrplan | [runs/ppo_mensch_d/GEWICHTE.md](runs/ppo_mensch_d/GEWICHTE.md) |
+| 15.12.2026 21:05 | `ppo_mensch_a` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, gait_ref=1, w_pose=3, w_jvel=0.5, w_phase=1, rsi=0.7 | flat | - | Mensch: nahe an der Referenz | [runs/ppo_mensch_a/GEWICHTE.md](runs/ppo_mensch_a/GEWICHTE.md) |
+| 15.12.2026 21:05 | `ppo_mensch_b` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_ctrl=0.1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, gait_ref=1, action_scale=0.5, w_pose=1.5, w_jvel=0.25, w_phase=0.5, rsi=0.7 | flat | - | Mensch: lockere Referenz, mehr Gewicht auf wenig Kraft | [runs/ppo_mensch_b/GEWICHTE.md](runs/ppo_mensch_b/GEWICHTE.md) |
+| 15.12.2026 21:05 | `ppo_mensch_c` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, friction_min=0.4, push_force=80, gait_ref=1, w_pose=3, w_jvel=0.5, w_phase=1, rsi=0.7 | flat | - | Mensch: wie a + Reibung 0,4-1,2 und Stösse 80 N | [runs/ppo_mensch_c/GEWICHTE.md](runs/ppo_mensch_c/GEWICHTE.md) |

@@ -56,10 +56,24 @@ Allrounder-Optionen (Runde 5, seit 20.11.2026; alle standardmässig aus -> älte
     level_mix         Szene terrain: jede Episode eine zufällige Schwierigkeit in [0, Lehrplan + level_mix];
                       der Lehrplan steigt nur nach Erfolg auf mindestens seiner Stufe und sinkt nur nach
                       Misserfolg höchstens auf seiner Stufe (0 = aus: jede Episode genau auf der Lehrplan-Stufe)
+    drill_mix         Szene terrain (Runde 8): Anteil der Trainings-Episoden als Hindernis-Übung: mehr Treppen
+                      und Balken, deren Höhe zufällig 0,35–0,9 statt Lehrplan-Stufe (Treppe 8 cm, Parcours 6 cm
+                      wie im Allrounder-Test). Diese Episoden zählen nicht für den Lehrplan. 0 = aus.
     curr_safe         Lehrplan zählt "ohne Sturz weit genug" (35 % der Zieldistanz) als Erfolg statt Tempo
                       (60 % der Zieldistanz); Misserfolg = Sturz vor 60 %
     + w_clearance * min(v_x/v_target, 1) * Summe über Schwungbeine min(Fusshöhe über Gelände / clearance_target, 1)
                       (0, clearance_target 0.08 m) Füsse im Schwung anheben (Stufen, Balken, Steine)
+
+Menschlicher Gang (seit 15.12.2026, Läufe ppo_mensch_*; alles standardmässig aus)
+    gait_ref=1        Referenzbewegung aus gangreferenz.py (typische Gelenkwinkel des menschlichen Gangs) mit
+                      fester Schrittuhr (gait_cycle s pro Doppelschritt). Beobachtung + 2 Werte am Ende:
+                      sin/cos der Gangphase. Aktion = Abweichung vom Referenzwinkel (action_scale rad), ein
+                      PD-Regler rechnet daraus die Drehmomente (gleiche Motorgrenzen wie sonst).
+    + w_pose * exp(-2 * gewichtete Summe (Winkel - Referenz)^2)       Gelenkwinkel wie beim Menschen
+    + w_jvel * exp(-0.02 * gewichtete Summe (Winkelgeschw. - Ref.)^2) Bewegungsfluss wie beim Menschen
+    + w_phase * Anteil Füsse, die wie in der Referenz stehen/schwingen
+    rsi               Anteil Episoden, die mitten im Gehen starten (Reference State Initialization), Rest im
+                      Stand. Nur im Training; Eval, Videos und Tests starten immer im Stand.
 
 Episodenende
     terminated: Torso-Höhe über Boden ausserhalb [min_height, max_height] oder Torso mehr als
@@ -120,8 +134,17 @@ class RoboWalkerEnv(gym.Env):
         push_every: float = 3.0,          # s; mittlerer Abstand zwischen Stössen
         level_mix: float = 0.0,           # terrain: Episoden-Schwierigkeit zufällig in [0, Lehrplan + level_mix]
         curr_safe: float = 0.0,           # 1: Lehrplan belohnt "ohne Sturz weit genug" statt Tempo
+        drill_mix: float = 0.0,           # terrain: Anteil Hindernis-Übungen (Treppen/Balken in Testhöhe), Runde 8
         w_clearance: float = 0.0,         # Fusshöhe im Schwung über dem Gelände
         clearance_target: float = 0.08,   # m; ab dieser Höhe volle Belohnung
+        # --- Menschlicher Gang (15.12.2026), standardmässig aus ---
+        gait_ref: float = 0.0,            # 1: Referenzbewegung + Schrittuhr + PD-Regler
+        gait_cycle: float = 1.0,          # s pro Doppelschritt (1.0 -> ca. 1,18 m/s, 120 Schritte/min)
+        action_scale: float = 0.4,        # rad; grösste Abweichung des Soll-Winkels von der Referenz
+        w_pose: float = 0.0,
+        w_jvel: float = 0.0,
+        w_phase: float = 0.0,
+        rsi: float = 0.0,                 # Anteil Trainings-Episoden mit Start mitten im Gehen
         terrain_cycle: tuple | None = None,   # nur Eval/Tests: feste Folge von Schwierigkeiten, eine pro Episode
         friction_cycle: tuple | None = None,  # nur Eval/Tests: feste Folge von Reibungen, eine pro Episode
         terrain_level: float | None = None,  # nur Szene terrain: None = Lehrplan, sonst feste Schwierigkeit 0..1
@@ -152,6 +175,7 @@ class RoboWalkerEnv(gym.Env):
         self.terrain_level = float(terrain_level) if terrain_level is not None else 0.0
         self._last_x, self._episodes = 0.0, 0
         self._last_fell, self._ep_level = False, 0.0
+        self.drill_mix, self._ep_drill = drill_mix, False
         self.level_mix, self.curr_safe = level_mix, bool(curr_safe)
         self.terrain_cycle = tuple(terrain_cycle) if terrain_cycle else None
         # Reibung und Stösse
@@ -166,6 +190,21 @@ class RoboWalkerEnv(gym.Env):
         self._push_left, self._push_vec = 0, np.zeros(3)
         self.w_clearance, self.clearance_target = w_clearance, clearance_target
         self._hfield_dirty = False
+
+        self.gait_ref = bool(gait_ref)
+        self.w_pose, self.w_jvel, self.w_phase, self.rsi = w_pose, w_jvel, w_phase, rsi
+        self.action_scale, self._phase = action_scale, 0.0
+        if self.gait_ref:
+            from gangreferenz import GaitReference
+            self.ref = GaitReference(self.model, gait_cycle)
+            jid = self.model.actuator_trnid[:, 0]
+            self._act_q, self._act_v = self.model.jnt_qposadr[jid], self.model.jnt_dofadr[jid]
+            self._gear = self.model.actuator_gear[:, 0].copy()
+            # PD-Regler (Nm/rad, Nm s/rad) und Gewicht im Posen-Reward je Gelenkart
+            table = {"abdomen": (200, 10, 0.7), "hip": (250, 10, 1.0), "knee": (250, 8, 1.0), "ankle": (100, 3, 0.7),
+                     "shoulder": (50, 3, 0.4), "elbow": (30, 2, 0.3)}
+            gains = np.array([table[self.model.joint(j).name.split("_")[0]] for j in jid], dtype=float)
+            self._kp, self._kd, self._pose_w = gains.T
 
         self.torso_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "torso")
         self._terrain_mask = np.zeros(6, dtype=np.uint8)
@@ -192,6 +231,7 @@ class RoboWalkerEnv(gym.Env):
         nu = self.model.nu
         self.action_space = spaces.Box(-1.0, 1.0, shape=(nu,), dtype=np.float32)
         obs_dim = (self.model.nq - 2) + self.model.nv + (len(self._scan_local) if self.height_scan else 0)
+        obs_dim += 2 if self.gait_ref else 0
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(obs_dim,), dtype=np.float64)
 
         self.render_mode = render_mode
@@ -230,12 +270,14 @@ class RoboWalkerEnv(gym.Env):
         parts = [qpos, np.clip(self.data.qvel, -50, 50)]
         if self.height_scan:
             parts.append(self._scan())
+        if self.gait_ref:
+            parts.append([np.sin(2 * np.pi * self._phase), np.cos(2 * np.pi * self._phase)])
         return np.concatenate(parts)
 
     def _new_terrain(self):
         """Szene terrain: Lehrplan nachführen und neues Zufallsgelände erzeugen."""
         import terrain
-        if not self.terrain_fixed and self.terrain_cycle is None and self._episodes > 0:
+        if not self.terrain_fixed and self.terrain_cycle is None and self._episodes > 0 and not self._ep_drill:
             goal = self.v_target * 20.0          # Distanz bei Zieltempo in 20 s
             if self.curr_safe:                   # vorsichtig, aber sicher ankommen zählt
                 success = not self._last_fell and self._last_x > 0.35 * goal
@@ -255,7 +297,13 @@ class RoboWalkerEnv(gym.Env):
             self._ep_level = float(self.np_random.uniform(0.0, min(1.0, self.terrain_level + self.level_mix)))
         else:
             self._ep_level = self.terrain_level
-        h = terrain.generate(self.np_random, self._ep_level)
+        training = not self.terrain_fixed and self.terrain_cycle is None
+        self._ep_drill = training and self.drill_mix > 0 and self.np_random.random() < self.drill_mix
+        if self._ep_drill:
+            h = terrain.generate(self.np_random, self._ep_level, drill=True,
+                                 obstacle_level=self.np_random.uniform(0.35, 0.9))
+        else:
+            h = terrain.generate(self.np_random, self._ep_level)
         adr = self.model.hfield_adr[self._hfield_id]
         self.model.hfield_data[adr:adr + h.size] = terrain.to_hfield(h)
         self._hfield_dirty = True
@@ -292,6 +340,14 @@ class RoboWalkerEnv(gym.Env):
         n = self.reset_noise
         qpos = self.init_qpos + self.np_random.uniform(-n, n, self.model.nq)
         qvel = self.init_qvel + self.np_random.uniform(-n, n, self.model.nv)
+        if self.gait_ref:
+            self._phase = float(self.np_random.random())
+            if self.np_random.random() < self.rsi:   # mitten im Gehen starten
+                i = self.ref.index(self._phase)
+                qpos[self._act_q] += self.ref.q[i]
+                qpos[2] = self.ref.height[i] + 0.005
+                qvel[self._act_v] += self.ref.qd[i]
+                qvel[0] += self.ref.speed
         qpos[3:7] /= np.linalg.norm(qpos[3:7])  # Quaternion normiert halten
         self.data.qpos[:] = qpos
         self.data.qvel[:] = qvel
@@ -314,8 +370,21 @@ class RoboWalkerEnv(gym.Env):
                 self._push_left = int(self.np_random.integers(5, 11))   # 0,1-0,2 s
             self.data.xfrc_applied[self.torso_id, :3] = self._push_vec if self._push_left > 0 else 0.0
             self._push_left -= 1
-        self.data.ctrl[:] = action
-        mujoco.mj_step(self.model, self.data, nstep=self.frame_skip)
+        if self.gait_ref:
+            self._phase = (self._phase + self.dt / self.ref.cycle) % 1.0
+            ref_i = self.ref.index(self._phase)
+            target = self.ref.q[ref_i] + self.action_scale * action
+            effort = 0.0                                  # Motorkraft wie bisher: Summe (Moment / gear)^2
+            for _ in range(self.frame_skip):
+                torque = (self._kp * (target - self.data.qpos[self._act_q])
+                          + self._kd * (self.ref.qd[ref_i] - self.data.qvel[self._act_v]))
+                self.data.ctrl[:] = np.clip(torque / self._gear, -1.0, 1.0)
+                effort += float(np.sum(np.square(self.data.ctrl))) / self.frame_skip
+                mujoco.mj_step(self.model, self.data)
+        else:
+            self.data.ctrl[:] = action
+            effort = float(np.sum(np.square(action)))
+            mujoco.mj_step(self.model, self.data, nstep=self.frame_skip)
         com_after = self._com_xy()
 
         vel = (com_after - com_before) / self.dt
@@ -344,7 +413,7 @@ class RoboWalkerEnv(gym.Env):
         r_upright = self.w_upright * float(np.exp(-(tilt / self.upright_sigma) ** 2))
         c_heading = self.w_heading * abs(yaw)
         c_angvel = self.w_angvel * float(np.sum(np.square(self.data.qvel[3:6])))
-        c_ctrl = self.w_ctrl * float(np.sum(np.square(action)))
+        c_ctrl = self.w_ctrl * effort
         c_smooth = self.w_smooth * float(np.sum(np.square(action - self._prev_action)))
         c_arm = self.w_arm * float(np.sum(self._arm_w * np.square(arm_dev)))
         c_flight = self.w_flight * float(not contact.any())
@@ -359,9 +428,16 @@ class RoboWalkerEnv(gym.Env):
             lift = self.data.xpos[self.foot_bodies, 2] - self._ground_z(feet_xy) - self._foot_rest
             clear = np.clip(lift / self.clearance_target, 0.0, 1.0)
             r_clearance = self.w_clearance * progress * float(np.sum(clear * ~contact))
+        r_pose = r_jvel = r_phase = 0.0
+        if self.gait_ref:
+            dq = self.data.qpos[self._act_q] - self.ref.q[ref_i]
+            dv = self.data.qvel[self._act_v] - self.ref.qd[ref_i]
+            r_pose = self.w_pose * float(np.exp(-2.0 * np.sum(self._pose_w * dq * dq)))
+            r_jvel = self.w_jvel * float(np.exp(-0.02 * np.sum(self._pose_w * dv * dv)))
+            r_phase = self.w_phase * float(np.mean(contact == self.ref.contact[ref_i]))
         self._prev_action = action.copy()
 
-        shaping = (r_forward + r_upright + r_air + r_knee + r_clearance
+        shaping = (r_forward + r_upright + r_air + r_knee + r_clearance + r_pose + r_jvel + r_phase
                    - c_overspeed - c_heading - c_angvel - c_ctrl - c_smooth - c_arm - c_flight - c_slip - c_lateral)
         # Keine Begrenzung mehr (v2.0 hatte max(shaping, 0)): Die Summe war bei fast jedem Verhalten < 0,
         # wurde auf 0 gekappt, und damit war jeder Schritt genau w_healthy wert – egal ob er stand oder
@@ -385,6 +461,9 @@ class RoboWalkerEnv(gym.Env):
             "r_air": r_air,
             "r_knee": r_knee,
             "r_clearance": r_clearance,
+            "r_pose": r_pose,
+            "r_jvel": r_jvel,
+            "r_phase": r_phase,
             "knee_deg": np.degrees(knee).copy(),
             "c_overspeed": c_overspeed,
             "c_heading": c_heading,
@@ -399,6 +478,8 @@ class RoboWalkerEnv(gym.Env):
         if self._hfield_id >= 0:
             info["terrain_level"] = self.terrain_level
             info["episode_level"] = self._ep_level
+            if self.drill_mix > 0:
+                info["drill"] = self._ep_drill
         info["friction"] = self.friction
         return self._obs(), reward, not healthy, False, info
 
@@ -429,7 +510,8 @@ REWARD_DEFAULTS = {
     k: p.default for k, p in _inspect.signature(RoboWalkerEnv.__init__).parameters.items()
     if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "knee_target", "min_up_z", "min_height", "max_height",
                                      "height_scan", "friction_min", "friction_max", "push_force", "push_every",
-                                     "level_mix", "curr_safe", "clearance_target")
+                                     "level_mix", "curr_safe", "clearance_target", "drill_mix",
+                                     "gait_ref", "gait_cycle", "action_scale", "rsi")
 }
 
 
@@ -455,7 +537,10 @@ def reward_from_run(run_dir):
     if not (run_dir and os.path.exists(cfg)):
         return {}
     c = _json.load(open(cfg))
-    return c.get("reward_weights") or c.get("reward", {})
+    w = dict(c.get("reward_weights") or c.get("reward", {}))
+    if w.get("rsi"):
+        w["rsi"] = 0.0   # Tests und Videos starten immer im Stand
+    return w
 
 
 def reward_table(overrides):
@@ -466,6 +551,18 @@ def reward_table(overrides):
         mark = "**" if k in overrides and overrides[k] != d else ""
         rows.append(f"| `{k}` | {mark}{v:g}{mark} | {d:g} |")
     return "\n".join(rows)
+
+
+def load_vecnormalize(path):
+    """Gespeicherte PPO-Normalisierung nur zum Anwenden laden (normalize_obs), ohne Umgebung.
+
+    VecNormalize.load verlangt eine Umgebung mit gleich vielen Beobachtungswerten; mit Höhenkarte (75) oder
+    Gangphase (53) passte die Standard-Umgebung (51) nicht."""
+    import pickle
+    with open(path, "rb") as f:
+        vn = pickle.load(f)
+    vn.training = vn.norm_reward = False
+    return vn
 
 
 def make_env(**kwargs):
