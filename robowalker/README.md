@@ -1,21 +1,8 @@
 # RoboWalker
 
-
-Erstes starten:
-cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && caffeinate -i python train.py --name sac_v2 --steps 1000000000000
-
-Zuschauen:
-cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && mjpython watch.py runs/sac_v2
-
-Nach Stopp (CTRL + C) weiterfahren:
-cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && caffeinate -i python train.py --resume runs/sac_v2 --steps 1000000000000
-
-TensorBoard:
-cd ~/Github/Reinforcement-Learning-RoboWalker/robowalker && source ../.venv/bin/activate && tensorboard --logdir runs
-
-
 RoboWalker ist ein einfacher humanoider Roboter (ca. 1,58 m, 46 kg, 20 Motoren),
-der mit Reinforcement Learning das Gehen lernen soll.
+der mit Reinforcement Learning das Gehen lernt. Ergebnisse auf einen Blick:
+[README im Hauptordner](../README.md).
 
 MuJoCo übernimmt die Physik und das Training. Blender wird für den Aufbau,
 das Rendering und die Wiedergabe gelernter Bewegungen verwendet. Die Geometrie
@@ -46,16 +33,22 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `race.py` | Rennen: alle laufenden Bots gleichzeitig in einem Live-Fenster, je eigene Bahn und Farbe (trainiert nichts) |
 | `test_bots.py` | alle laufenden Bots in allen Szenen testen (trainiert nichts), Tabelle und Videos nach `tests/` |
 | `allround.py` | Allrounder-Test: 10 Prüfungen (Szenen, Gelände, Eis, Stösse), Gesamtnote 0–100 pro Bot |
+| `gangreferenz.py` | Referenzbewegung des menschlichen Gangs (gerundete Richtwerte), die `ppo_mensch_*` nachahmt |
+| `gangbild.py` | Gang messen (Tempo, Schritte, Knie, Symmetrie) und mit Richtwerten für Menschen vergleichen |
+| `gelaendetest.py` | Gelände-Test: Wie oft erreicht ein Bot das Ziel ohne Sturz? |
+| `start_mensch.sh`, `start_mensch_gelaende.sh` | Trainings `ppo_mensch_a` bis `d` bzw. `e` bis `r` starten (nochmals = fortsetzen) |
+| `start_runde*`, `start_sac_*`, `start_resume.ps1` | Startskripte der früheren SAC-Runden (macOS `.sh`, Windows `.ps1`) |
 | `live_view.py` | MuJoCo-Live-Fenster, von `train.py --live` und `watch.py` verwendet |
 | `plot_training.py` | Lernkurven aus den Monitor-CSV-Dateien zeichnen |
 | `build_humanoid_blender.py` | Humanoid aus `humanoid.xml` in Blender aufbauen |
 | `play_in_blender.py` | Exportierte Bewegung als Blender-Animation abspielen |
 | `robowalker.blend` | vorbereitete Blender-Szene |
 | `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
-| `runs/` | lokale Trainingsausgaben der **laufenden** Trainings; wird nicht versioniert |
+| `runs/` | Trainingsläufe. Versioniert sind Modelle, Einstellungen und Messdaten; Checkpoints, Videos und Replay-Buffer bleiben lokal |
 | `tests/` | Ergebnisse von `test_bots.py` (Tabelle `ergebnis.md` und Videos); wird nicht versioniert |
 | `runs_archiv/` | Trainingsordner gestoppter Läufe (Checkpoints, Replay-Buffer, TensorBoard-Logs), damit `runs/` und TensorBoard nur die aktuellen zeigen; wird nicht versioniert. Weiter auswerten z. B. mit `python evaluate.py runs_archiv/sac_v3d` oder `tensorboard --logdir runs_archiv` |
-| `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (wird von `train.py` nachgeführt) |
+| `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (Startprotokoll wird von `train.py` nachgeführt) |
+| `praesentation/` | Präsentation (`RoboWalker_RL_v2.pptx`), PDF-Fassung (`qa.pdf`) und Videos |
 | `archiv/` | archivierte Videos und Modelle abgeschlossener Läufe (`sac_v1`, `sac_v2`, `sac_v3`, `sac_v3a`, `sac_v3b`, `sac_v3c`, `sac_v3d`, `sac_v3g`), jeweils mit `GEWICHTE.md`; Übersicht in `EXPERIMENTE.md` |
 
 ## Installation
@@ -467,10 +460,14 @@ Damit war Stehenbleiben fast so attraktiv wie Laufen.
 - [x] Szenen (rough, slope, stairs, ice) und Feintuning mit `--init-from`
 - [x] Test-Parcours und `test_bots.py` (alle Bots in allen Szenen testen)
 - [x] Zufallsgelände mit Lehrplan (`--scene terrain`) und Höhenkarte (`height_scan=1`), Netz-Erweiterung bei `--init-from`
-- [ ] Runde 4: Gelände-Training (`sac_v4a`, `sac_v4b`) starten und auswerten
-- [ ] Langes Training auf dem Mac
-- [x] Reward v2: menschenähnliches Gehen statt Rennen (v1-Lauf archiviert)
-- [x] Reward v2.1: Kappung entfernt, nachdem er mit v2.0 nur stand
-- [ ] Lauf `sac_v3` auswerten und mit v1 vergleichen
-- [ ] Feintuning auf anderen Szenen
-- [ ] Video und Ergebnisse für die Präsentation
+- [x] Reward v2 und v2.1: menschenähnliches Gehen statt Rennen (v1-Lauf archiviert)
+- [x] SAC-Runden 1 bis 7 ausgewertet, inkl. Gelände-Training (siehe `EXPERIMENTE.md`)
+- [x] Menschlicher Gang auf flachem Boden durch Nachahmen (`ppo_mensch_c`)
+- [x] Menschlicher Gang auf Steinen, Rampe, Treppe, Eis und Parcours (`ppo_mensch_q`)
+- [x] Videos und Ergebnisse für die Präsentation
+
+Noch offen:
+
+- [ ] SAC-Runde 8 (`sac_v8a`, `sac_v8b`): Auswertung ist nicht dokumentiert
+- [ ] Normale Treppen mit ca. 17 cm hohen Stufen (getestet sind 8 cm)
+- [ ] Gelände-Bot so natürlich gehen lassen wie `ppo_mensch_c` (seine Schritte links und rechts sind ungleicher)
