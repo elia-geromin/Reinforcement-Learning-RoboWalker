@@ -104,6 +104,16 @@ def generate(rng: np.random.Generator, level: float, drill: bool = False,
     return np.clip(h, -Z_RANGE, Z_RANGE)
 
 
+def staircase(rng: np.random.Generator) -> np.ndarray:
+    """Treppen-Übung (stair_mix): nach 1,5–2,5 m eine lange Treppe, 6–14 Stufen à 4–11 cm, 30–45 cm tief, zu 75 %
+    hoch, sonst runter; danach eben."""
+    step, depth = rng.uniform(0.04, 0.11), rng.uniform(0.30, 0.45)
+    n = min(int(rng.integers(6, 15)), int(0.95 * Z_RANGE / step))
+    sign = 1.0 if rng.random() < 0.75 else -1.0
+    k = np.clip(np.floor((XS - rng.uniform(1.5, 2.5)) / depth) + 1, 0, n)
+    return np.tile(sign * step * k, (NROW, 1))
+
+
 def to_hfield(h: np.ndarray) -> np.ndarray:
     """Höhen (m) -> MuJoCo-Höhenfeld-Werte 0..1 (flach, Zeile = y, Spalte = x)."""
     return ((h + Z_RANGE) / (2 * Z_RANGE)).ravel()

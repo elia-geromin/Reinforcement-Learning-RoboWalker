@@ -40,7 +40,7 @@ CHECKS = [
     ("Stösse", "flat", {"push_force": 80.0, "push_every": 2.0}),
 ]
 # Trainings-Zufall der Runde 5 in den Tests ausschalten (feste Bedingungen für alle Bots)
-NEUTRAL = {"friction_min": 0.0, "push_force": 0.0, "level_mix": 0.0, "drill_mix": 0.0}
+NEUTRAL = {"friction_min": 0.0, "push_force": 0.0, "level_mix": 0.0, "drill_mix": 0.0, "stair_mix": 0.0}
 
 
 def check(run_dir, model, vecnorm, scene, extra, episodes, seconds):

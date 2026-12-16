@@ -624,7 +624,7 @@ def eval_kwargs(scene, reward, eval_mix):
     kw = {"scene": scene, **(reward or {}), "rsi": 0.0}
     if not eval_mix:
         return {**kw, **terrain_fixed(scene)}
-    kw.update(push_force=0.0, level_mix=0.0, drill_mix=0.0, friction_cycle=EVAL_MIX_FRICTION)
+    kw.update(push_force=0.0, level_mix=0.0, drill_mix=0.0, stair_mix=0.0, friction_cycle=EVAL_MIX_FRICTION)
     if scene == "terrain":
         kw["terrain_cycle"] = EVAL_MIX_LEVELS
     return kw
@@ -770,6 +770,7 @@ def main():
     p.add_argument("--one-process", action="store_true",
                    help="alle Umgebungen im Hauptprozess statt je ein Prozess (schneller, wenn mehrere PPO-Läufe parallel laufen)")
     p.add_argument("--ppo-steps", type=int, default=None, help="PPO: Schritte pro Umgebung und Update (Standard 1024)")
+    p.add_argument("--ppo-std", type=float, default=None, help="nur --init-from (PPO): Erkundung (std) auf mind. diesen Wert anheben")
     p.add_argument("--ppo-target-kl", type=float, default=None, help="PPO: Update abbrechen, wenn sich die Policy stärker ändert")
     p.add_argument("--eval-mix", action="store_true",
                    help="Allrounder-Auswertung: 8 Episoden über Schwierigkeit 0..0,7 und Reibung 0,3..1,1 (bestimmt best_model)")
@@ -908,6 +909,13 @@ def main():
             print(f"Feintuning geschützt: Aufwärmen {args.warmup_steps} Schritte mit der übernommenen Policy, "
                   f"Actor die ersten {args.actor_warmup} Schritte eingefroren, Lernrate {args.finetune_lr:g}, "
                   f"Erkundung {'frei' if args.free_ent else 'fest'}")
+        else:  # PPO: vorsichtig weiterlernen, aber wieder mehr ausprobieren
+            model.learning_rate = args.finetune_lr
+            model._setup_lr_schedule()
+            if args.ppo_std:
+                with torch.no_grad():
+                    model.policy.log_std.clamp_(min=float(np.log(args.ppo_std)))
+            print(f"PPO-Feintuning: Lernrate {args.finetune_lr:g}, Erkundung (std) mind. {args.ppo_std or 0:g}")
         print(f"Starte mit Gewichten aus {os.path.relpath(src, HERE)} in Szene '{args.scene}'"
               + (f" – Netz erweitert auf {env.observation_space.shape[0]} Eingänge (neue Gewichte = 0)" if expanded else ""))
     else:

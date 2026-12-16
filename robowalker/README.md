@@ -175,6 +175,8 @@ trainiert mit PPO in ca. 50 Minuten. Aufbau, Messwerte und Grenzen: `EXPERIMENTE
 mjpython watch.py runs/ppo_mensch_c --model best      # live ansehen
 python gangbild.py runs/ppo_mensch_c                  # Gang messen und mit Richtwerten für Menschen vergleichen
 ./start_mensch.sh ppo_mensch_c                        # trainieren (nochmals = fortsetzen)
+mjpython watch.py runs/ppo_mensch_q --model best --scene stairs   # Gelände-Bot auf der Treppe
+python gelaendetest.py runs/ppo_mensch_q              # Steine, Rampe, Treppe, Eis, Parcours
 ```
 
 ## Live zusehen

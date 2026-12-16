@@ -59,6 +59,8 @@ Allrounder-Optionen (Runde 5, seit 20.11.2026; alle standardmässig aus -> älte
     drill_mix         Szene terrain (Runde 8): Anteil der Trainings-Episoden als Hindernis-Übung: mehr Treppen
                       und Balken, deren Höhe zufällig 0,35–0,9 statt Lehrplan-Stufe (Treppe 8 cm, Parcours 6 cm
                       wie im Allrounder-Test). Diese Episoden zählen nicht für den Lehrplan. 0 = aus.
+    stair_mix         Szene terrain: Anteil der Trainings-Episoden mit einer langen Treppe gleich nach dem Start
+                      (terrain.staircase; 6–14 Stufen à 4–11 cm). Zählt nicht für den Lehrplan. 0 = aus.
     curr_safe         Lehrplan zählt "ohne Sturz weit genug" (35 % der Zieldistanz) als Erfolg statt Tempo
                       (60 % der Zieldistanz); Misserfolg = Sturz vor 60 %
     + w_clearance * min(v_x/v_target, 1) * Summe über Schwungbeine min(Fusshöhe über Gelände / clearance_target, 1)
@@ -72,6 +74,12 @@ Menschlicher Gang (seit 15.12.2026, Läufe ppo_mensch_*; alles standardmässig a
     + w_pose * exp(-2 * gewichtete Summe (Winkel - Referenz)^2)       Gelenkwinkel wie beim Menschen
     + w_jvel * exp(-0.02 * gewichtete Summe (Winkelgeschw. - Ref.)^2) Bewegungsfluss wie beim Menschen
     + w_phase * Anteil Füsse, die wie in der Referenz stehen/schwingen
+    gait_lift=1       (braucht height_scan=1) Vorlage passt sich dem Gelände an: Liegt der Boden vor dem Schwungbein
+                      höher als unter dem Standfuss, werden Hüfte und Knie der Vorlage stärker gebeugt (wie beim
+                      Treppensteigen) und im nächsten Stand wieder gestreckt.
+    follow_line=1     Spur halten: Sollrichtung zeigt auf einen Punkt 2 m voraus auf der Mittellinie y = 0. Lage und
+                      Tempo des Torsos in der Beobachtung sind relativ zu dieser Richtung, ebenso c_heading und
+                      c_lateral. Ohne das kennt er seine seitliche Position nicht und driftet von Treppe und Rampe.
     rsi               Anteil Episoden, die mitten im Gehen starten (Reference State Initialization), Rest im
                       Stand. Nur im Training; Eval, Videos und Tests starten immer im Stand.
 
@@ -135,6 +143,7 @@ class RoboWalkerEnv(gym.Env):
         level_mix: float = 0.0,           # terrain: Episoden-Schwierigkeit zufällig in [0, Lehrplan + level_mix]
         curr_safe: float = 0.0,           # 1: Lehrplan belohnt "ohne Sturz weit genug" statt Tempo
         drill_mix: float = 0.0,           # terrain: Anteil Hindernis-Übungen (Treppen/Balken in Testhöhe), Runde 8
+        stair_mix: float = 0.0,           # terrain: Anteil Treppen-Übungen direkt nach dem Start
         w_clearance: float = 0.0,         # Fusshöhe im Schwung über dem Gelände
         clearance_target: float = 0.08,   # m; ab dieser Höhe volle Belohnung
         # --- Menschlicher Gang (15.12.2026), standardmässig aus ---
@@ -144,6 +153,8 @@ class RoboWalkerEnv(gym.Env):
         w_pose: float = 0.0,
         w_jvel: float = 0.0,
         w_phase: float = 0.0,
+        gait_lift: float = 0.0,           # 1: Vorlage hebt die Füsse passend zum Gelände vor dem Roboter
+        follow_line: float = 0.0,         # 1: Spur auf der Mittellinie halten (Beobachtung relativ zur Sollrichtung)
         rsi: float = 0.0,                 # Anteil Trainings-Episoden mit Start mitten im Gehen
         terrain_cycle: tuple | None = None,   # nur Eval/Tests: feste Folge von Schwierigkeiten, eine pro Episode
         friction_cycle: tuple | None = None,  # nur Eval/Tests: feste Folge von Reibungen, eine pro Episode
@@ -175,7 +186,7 @@ class RoboWalkerEnv(gym.Env):
         self.terrain_level = float(terrain_level) if terrain_level is not None else 0.0
         self._last_x, self._episodes = 0.0, 0
         self._last_fell, self._ep_level = False, 0.0
-        self.drill_mix, self._ep_drill = drill_mix, False
+        self.drill_mix, self._ep_drill, self.stair_mix = drill_mix, False, stair_mix
         self.level_mix, self.curr_safe = level_mix, bool(curr_safe)
         self.terrain_cycle = tuple(terrain_cycle) if terrain_cycle else None
         # Reibung und Stösse
@@ -194,6 +205,10 @@ class RoboWalkerEnv(gym.Env):
         self.gait_ref = bool(gait_ref)
         self.w_pose, self.w_jvel, self.w_phase, self.rsi = w_pose, w_jvel, w_phase, rsi
         self.action_scale, self._phase = action_scale, 0.0
+        self.follow_line = bool(follow_line)
+        self.gait_lift = bool(gait_lift)
+        if self.gait_lift and not (self.gait_ref and self.height_scan):
+            raise ValueError("gait_lift braucht gait_ref=1 und height_scan=1")
         if self.gait_ref:
             from gangreferenz import GaitReference
             self.ref = GaitReference(self.model, gait_cycle)
@@ -205,6 +220,9 @@ class RoboWalkerEnv(gym.Env):
                      "shoulder": (50, 3, 0.4), "elbow": (30, 2, 0.3)}
             gains = np.array([table[self.model.joint(j).name.split("_")[0]] for j in jid], dtype=float)
             self._kp, self._kd, self._pose_w = gains.T
+            names = [self.model.joint(j).name for j in jid]
+            self._hip_act = np.array([names.index(f"hip_{s}_y") for s in "lr"])
+            self._knee_act = np.array([names.index(f"knee_{s}") for s in "lr"])
 
         self.torso_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "torso")
         self._terrain_mask = np.zeros(6, dtype=np.uint8)
@@ -264,12 +282,44 @@ class RoboWalkerEnv(gym.Env):
         ground_here = self.data.qpos[2] - self._torso_height()
         return np.clip(self._ground_z(xy) - ground_here, -1.0, 1.0)
 
+    def _lift_reference(self):
+        """Zusatzbeugung der Vorlage [20] für höheres Gelände voraus (gait_lift), aus der letzten Höhenkarte."""
+        p = np.array([self._phase, (self._phase + 0.5) % 1.0])          # Phase je Bein, 0 = Ferse setzt auf
+        ground = self.data.qpos[2] - self._height_now                    # Boden unter dem Torso
+        ahead = self._last_scan.reshape(8, 3)[1:4][:, [2, 0]].max(axis=0) + ground   # x = 0..0,4 m, links/rechts
+        sole = self.data.xpos[self.foot_bodies, 2] - 0.07
+        out = np.zeros(self.model.nu)
+        for k in (0, 1):
+            if p[k] >= 0.6:      # Schwung: zügig auf die nötige Höhe
+                goal = float(np.clip(ahead[k] - sole[1 - k], 0.0, 0.2))
+                self._lift[k] += float(np.clip(goal - self._lift[k], -0.015, 0.03))
+                f = float(np.clip((p[k] - 0.75) / 0.25, 0.0, 1.0))       # 0 = Schwungmitte, 1 = Aufsetzen
+            else:                # Stand: Bein strecken und so den Körper auf die Stufe heben
+                self._lift[k] = max(0.0, self._lift[k] - 0.2 * self.dt / (0.35 * self.ref.cycle))
+                f = 1.0
+            out[self._hip_act[k]] = -self._lift[k] * (3.5 + 2.0 * f)     # rad pro m; negativ = nach vorne
+            out[self._knee_act[k]] = self._lift[k] * (7.0 + 6.0 * f)
+        return out
+
+    def _course(self):
+        """Sollrichtung (rad): zum Punkt 2 m voraus auf der Mittellinie, höchstens ca. 23°."""
+        return float(np.clip(-np.arctan2(self.data.qpos[1], 2.0), -0.4, 0.4)) if self.follow_line else 0.0
+
     def _obs(self):
         qpos = self.data.qpos[2:].copy()
-        qpos[0] = self._torso_height()
-        parts = [qpos, np.clip(self.data.qvel, -50, 50)]
+        qpos[0] = self._height_now = self._torso_height()
+        qvel = np.clip(self.data.qvel, -50, 50)
+        if self.follow_line:                     # Welt um die Hochachse drehen: Sollrichtung wird zu +x
+            a = -self._course()
+            quat = np.zeros(4)
+            mujoco.mju_mulQuat(quat, np.array([np.cos(a / 2), 0.0, 0.0, np.sin(a / 2)]), self.data.qpos[3:7])
+            qpos[1:5] = quat
+            c, s = np.cos(a), np.sin(a)
+            qvel[:2] = c * qvel[0] - s * qvel[1], s * qvel[0] + c * qvel[1]
+        parts = [qpos, qvel]
         if self.height_scan:
-            parts.append(self._scan())
+            self._last_scan = self._scan()
+            parts.append(self._last_scan)
         if self.gait_ref:
             parts.append([np.sin(2 * np.pi * self._phase), np.cos(2 * np.pi * self._phase)])
         return np.concatenate(parts)
@@ -299,7 +349,10 @@ class RoboWalkerEnv(gym.Env):
             self._ep_level = self.terrain_level
         training = not self.terrain_fixed and self.terrain_cycle is None
         self._ep_drill = training and self.drill_mix > 0 and self.np_random.random() < self.drill_mix
-        if self._ep_drill:
+        if training and self.stair_mix > 0 and self.np_random.random() < self.stair_mix:
+            self._ep_drill = True
+            h = terrain.staircase(self.np_random)
+        elif self._ep_drill:
             h = terrain.generate(self.np_random, self._ep_level, drill=True,
                                  obstacle_level=self.np_random.uniform(0.35, 0.9))
         else:
@@ -353,6 +406,7 @@ class RoboWalkerEnv(gym.Env):
         self.data.qvel[:] = qvel
         mujoco.mj_forward(self.model, self.data)
         self._prev_action = np.zeros(self.model.nu)
+        self._lift, self._lift_q = np.zeros(2), np.zeros(self.model.nu)
         self._air_time = np.zeros(2)
         self._feet_xy = self.data.xpos[self.foot_bodies, :2].copy()
         if self.w_clearance:  # Fusshöhe im Stand = Nullpunkt
@@ -373,11 +427,16 @@ class RoboWalkerEnv(gym.Env):
         if self.gait_ref:
             self._phase = (self._phase + self.dt / self.ref.cycle) % 1.0
             ref_i = self.ref.index(self._phase)
-            target = self.ref.q[ref_i] + self.action_scale * action
+            ref_q, ref_v = self.ref.q[ref_i], self.ref.qd[ref_i]
+            if self.gait_lift:
+                lift_q = self._lift_reference()
+                ref_q, ref_v = ref_q + lift_q, ref_v + (lift_q - self._lift_q) / self.dt
+                self._lift_q = lift_q
+            target = ref_q + self.action_scale * action
             effort = 0.0                                  # Motorkraft wie bisher: Summe (Moment / gear)^2
             for _ in range(self.frame_skip):
                 torque = (self._kp * (target - self.data.qpos[self._act_q])
-                          + self._kd * (self.ref.qd[ref_i] - self.data.qvel[self._act_v]))
+                          + self._kd * (ref_v - self.data.qvel[self._act_v]))
                 self.data.ctrl[:] = np.clip(torque / self._gear, -1.0, 1.0)
                 effort += float(np.sum(np.square(self.data.ctrl))) / self.frame_skip
                 mujoco.mj_step(self.model, self.data)
@@ -411,14 +470,17 @@ class RoboWalkerEnv(gym.Env):
         c_overspeed = self.w_overspeed * max(0.0, vel[0] - self.v_target)
         r_healthy = self.w_healthy if healthy else 0.0
         r_upright = self.w_upright * float(np.exp(-(tilt / self.upright_sigma) ** 2))
-        c_heading = self.w_heading * abs(yaw)
+        course = self._course()
+        c_heading = self.w_heading * abs(yaw - course)
         c_angvel = self.w_angvel * float(np.sum(np.square(self.data.qvel[3:6])))
         c_ctrl = self.w_ctrl * effort
         c_smooth = self.w_smooth * float(np.sum(np.square(action - self._prev_action)))
         c_arm = self.w_arm * float(np.sum(self._arm_w * np.square(arm_dev)))
         c_flight = self.w_flight * float(not contact.any())
         c_slip = self.w_slip * float(np.sum(foot_speed2 * contact))
-        c_lateral = self.w_lateral * abs(vel[1])
+        c_lateral = self.w_lateral * abs(vel[1] - np.tan(course) * vel[0] if self.follow_line else vel[1])
+        if self.follow_line:
+            c_lateral += self.w_lateral * min(abs(self.data.qpos[1]), 2.0)   # Abstand von der Mittellinie
         knee = self.data.qpos[self._knee_idx]                      # rad, 0 = gestreckt, + = gebeugt
         knee_bend = np.clip(knee / self.knee_target, 0.0, 1.0)
         progress = float(np.clip(vel[0] / self.v_target, 0.0, 1.0))
@@ -430,8 +492,8 @@ class RoboWalkerEnv(gym.Env):
             r_clearance = self.w_clearance * progress * float(np.sum(clear * ~contact))
         r_pose = r_jvel = r_phase = 0.0
         if self.gait_ref:
-            dq = self.data.qpos[self._act_q] - self.ref.q[ref_i]
-            dv = self.data.qvel[self._act_v] - self.ref.qd[ref_i]
+            dq = self.data.qpos[self._act_q] - ref_q
+            dv = self.data.qvel[self._act_v] - ref_v
             r_pose = self.w_pose * float(np.exp(-2.0 * np.sum(self._pose_w * dq * dq)))
             r_jvel = self.w_jvel * float(np.exp(-0.02 * np.sum(self._pose_w * dv * dv)))
             r_phase = self.w_phase * float(np.mean(contact == self.ref.contact[ref_i]))
@@ -511,7 +573,7 @@ REWARD_DEFAULTS = {
     if k.startswith("w_") or k in ("v_target", "upright_sigma", "air_target", "knee_target", "min_up_z", "min_height", "max_height",
                                      "height_scan", "friction_min", "friction_max", "push_force", "push_every",
                                      "level_mix", "curr_safe", "clearance_target", "drill_mix",
-                                     "gait_ref", "gait_cycle", "action_scale", "rsi")
+                                     "gait_ref", "gait_cycle", "action_scale", "gait_lift", "follow_line", "stair_mix", "rsi")
 }
 
 

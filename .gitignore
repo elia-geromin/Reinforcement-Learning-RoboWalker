@@ -36,3 +36,5 @@ robowalker/learning_curves.png
 
 # Local logs
 *.log
+# Office-Sperrdateien
+~$*

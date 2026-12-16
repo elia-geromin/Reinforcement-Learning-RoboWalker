@@ -690,6 +690,39 @@ Letzter Stand (`final_model`, 60 Versuche): a 27, b 51, c 8 Stürze. Darum immer
 Offen: Gelände, Arme schwingen etwas zu weit, c tritt links/rechts etwas ungleich. Tempo und Schrittlänge liegen
 am unteren Rand, weil die Referenz mit 1,18 m/s geht.
 
+## Menschlicher Gang auf schwierigem Gelände (15./16.12.2026, `ppo_mensch_e` bis `r`)
+
+Start: `./start_mensch_gelaende.sh ppo_mensch_q` usw. Messen: `python gelaendetest.py runs/ppo_mensch_q`.
+
+| Runde | Läufe | Start ab | Neu |
+|---|---|---|---|
+| 1 | e, f, g, h | `ppo_mensch_d` (bei ca. 9,8 Mio. gestoppt) | Hindernis-Übung 50 %, Reibung ab 0,2, Stösse; e/f/h: Vorlage hebt Füsse je nach Gelände (`gait_lift`), g: Kontrolle ohne |
+| 2 | i, j, k, l | e, f, g, f | **Spurhaltung** (`follow_line`), Hindernis-Übung 70 % |
+| 3 | m, n, p / o | j / k | **lange Treppen** gleich nach dem Start (`stair_mix`, 6–14 Stufen à 4–11 cm) |
+| 4 | q, r | n, Checkpoint 6,8 Mio. | Feinschliff: Lernrate 5e-5, weniger Erkundung |
+
+**Ergebnis** (Ziel ohne Sturz erreicht, je 100 Versuche mit Seeds, die nicht zur Auswahl dienten; `best_model`):
+
+| | flach | Stösse 150 N | Eis 0,25 | Steine | Rampe | **Treppe 12 × 8 cm** | Parcours | Gelände 0,3 | Gelände 0,6 |
+|---|---|---|---|---|---|---|---|---|---|
+| `ppo_mensch_c` | 100 | 72 | 53 | 1 | 0 | 0 | 0 | 49 | 1 |
+| `ppo_mensch_n` 6,8 Mio. (2 Messungen) | 100 | 99–100 | 91–93 | 99–100 | 100 | 52–67 | 91–95 | 100 | 89–92 |
+| **`ppo_mensch_q` 6,0 Mio.** | 99 | 91 | 93 | 97 | 99 | **81** | 86 | 97 | 87 |
+
+- `best_model` von q ist der Checkpoint 6,0 Mio., nach dem Gelände-Test gewählt (nicht nach der Trainings-Eval).
+- Gang flach (q): 1,16 m/s, 2,0 Schritte/s à 0,58 m, Knie 53° / 60°, aber Doppelstand nur 13 % (c: 20 %) und
+  links/rechts 19 % verschieden (c: 10 %). Für schönen Gang auf flachem Boden bleibt **`ppo_mensch_c`** die Wahl.
+- Alle Bots vorher (auch SAC) blieben an der Treppe an der ersten Stufe hängen.
+
+**Learning 15:** Erst nachsehen, wie er scheitert, dann trainieren. Rampe und Treppe scheiterten oft am seitlichen
+Abdriften (er kennt y nicht), nicht am Steigen. Mit Spurhaltung stieg die Rampe von 0 auf 100 %.
+
+**Learning 16:** Stände schwanken an der Treppe stark (n: 80 %, 25 %, 40 % im Abstand von je 0,4 Mio.). Auswahl
+und Kontrolle brauchen getrennte Seeds: n hatte 80 % bei der Auswahl, 52–67 % in der Kontrolle.
+
+Offen: Ob `gait_lift` nötig ist, ist nicht geklärt (Kontrolle g/k/o war ähnlich gut). Normal hohe Stufen (17 cm)
+sind nicht getestet.
+
 ## Plan: schneller werden, ohne die Haltung zu verlieren
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch
@@ -742,3 +775,17 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 15.12.2026 21:05 | `ppo_mensch_a` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, gait_ref=1, w_pose=3, w_jvel=0.5, w_phase=1, rsi=0.7 | flat | - | Mensch: nahe an der Referenz | [runs/ppo_mensch_a/GEWICHTE.md](runs/ppo_mensch_a/GEWICHTE.md) |
 | 15.12.2026 21:05 | `ppo_mensch_b` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_ctrl=0.1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, gait_ref=1, action_scale=0.5, w_pose=1.5, w_jvel=0.25, w_phase=0.5, rsi=0.7 | flat | - | Mensch: lockere Referenz, mehr Gewicht auf wenig Kraft | [runs/ppo_mensch_b/GEWICHTE.md](runs/ppo_mensch_b/GEWICHTE.md) |
 | 15.12.2026 21:05 | `ppo_mensch_c` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, friction_min=0.4, push_force=80, gait_ref=1, w_pose=3, w_jvel=0.5, w_phase=1, rsi=0.7 | flat | - | Mensch: wie a + Reibung 0,4-1,2 und Stösse 80 N | [runs/ppo_mensch_c/GEWICHTE.md](runs/ppo_mensch_c/GEWICHTE.md) |
+| 15.12.2026 22:15 | `ppo_mensch_f` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.5, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, gait_lift=1, rsi=0.5 | terrain | ppo_mensch_d | Mensch Gelände: Vorlage hebt Füsse, lockerer, Fussfreiheit | [runs/ppo_mensch_f/GEWICHTE.md](runs/ppo_mensch_f/GEWICHTE.md) |
+| 15.12.2026 22:15 | `ppo_mensch_h` | w_forward=2, v_target=1, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.5, gait_ref=1, gait_cycle=1.15, action_scale=0.6, w_pose=2, w_jvel=0.25, w_phase=0.5, gait_lift=1, rsi=0.5 | terrain | ppo_mensch_d | Mensch Gelände: wie e, langsamerer Schritt (1,15 s, 1,0 m/s) | [runs/ppo_mensch_h/GEWICHTE.md](runs/ppo_mensch_h/GEWICHTE.md) |
+| 15.12.2026 22:15 | `ppo_mensch_e` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.5, gait_ref=1, action_scale=0.6, w_pose=2, w_jvel=0.25, w_phase=0.5, gait_lift=1, rsi=0.5 | terrain | ppo_mensch_d | Mensch Gelände: Vorlage hebt Füsse | [runs/ppo_mensch_e/GEWICHTE.md](runs/ppo_mensch_e/GEWICHTE.md) |
+| 15.12.2026 22:15 | `ppo_mensch_g` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.5, w_clearance=1, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, rsi=0.5 | terrain | ppo_mensch_d | Mensch Gelände, Kontrolle: feste Vorlage, nur Fussfreiheit | [runs/ppo_mensch_g/GEWICHTE.md](runs/ppo_mensch_g/GEWICHTE.md) |
+| 15.12.2026 22:31 | `ppo_mensch_l` | v_target=0.9, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.7, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | ppo_mensch_f | Mensch Gelände 2: wie j, Zieltempo 0,9 m/s (kürzere Schritte) | [runs/ppo_mensch_l/GEWICHTE.md](runs/ppo_mensch_l/GEWICHTE.md) |
+| 15.12.2026 22:31 | `ppo_mensch_k` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.7, w_clearance=1, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, follow_line=1, rsi=0.5 | terrain | ppo_mensch_g | Mensch Gelände 2, Kontrolle: ab g, feste Vorlage, Spurhaltung | [runs/ppo_mensch_k/GEWICHTE.md](runs/ppo_mensch_k/GEWICHTE.md) |
+| 15.12.2026 22:31 | `ppo_mensch_i` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.7, gait_ref=1, action_scale=0.6, w_pose=2, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | ppo_mensch_e | Mensch Gelände 2: ab e, Spurhaltung, mehr Treppen | [runs/ppo_mensch_i/GEWICHTE.md](runs/ppo_mensch_i/GEWICHTE.md) |
+| 15.12.2026 22:31 | `ppo_mensch_j` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.7, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | ppo_mensch_f | Mensch Gelände 2: ab f, Spurhaltung, mehr Treppen | [runs/ppo_mensch_j/GEWICHTE.md](runs/ppo_mensch_j/GEWICHTE.md) |
+| 15.12.2026 23:17 | `ppo_mensch_p` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_upright=0.5, w_ctrl=0.02, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.4, stair_mix=0.5, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | ppo_mensch_j | Mensch Gelände 3: wie m, darf mehr Kraft brauchen und sich mehr vorlehnen | [runs/ppo_mensch_p/GEWICHTE.md](runs/ppo_mensch_p/GEWICHTE.md) |
+| 15.12.2026 23:17 | `ppo_mensch_o` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.4, stair_mix=0.5, w_clearance=1, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, follow_line=1, rsi=0.5 | terrain | ppo_mensch_k | Mensch Gelände 3, Kontrolle: ab k, feste Vorlage, 50 % lange Treppen | [runs/ppo_mensch_o/GEWICHTE.md](runs/ppo_mensch_o/GEWICHTE.md) |
+| 15.12.2026 23:17 | `ppo_mensch_n` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.4, stair_mix=0.7, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | ppo_mensch_j | Mensch Gelände 3: ab j, 70 % lange Treppen | [runs/ppo_mensch_n/GEWICHTE.md](runs/ppo_mensch_n/GEWICHTE.md) |
+| 15.12.2026 23:17 | `ppo_mensch_m` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.4, stair_mix=0.5, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | ppo_mensch_j | Mensch Gelände 3: ab j, 50 % lange Treppen | [runs/ppo_mensch_m/GEWICHTE.md](runs/ppo_mensch_m/GEWICHTE.md) |
+| 16.12.2026 00:42 | `ppo_mensch_r` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.4, stair_mix=0.6, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=2, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | model_6800000_steps.zip | Mensch Gelände 4: Feinschliff ab n 6,8 Mio., näher an der Vorlage | [runs/ppo_mensch_r/GEWICHTE.md](runs/ppo_mensch_r/GEWICHTE.md) |
+| 16.12.2026 00:42 | `ppo_mensch_q` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, friction_min=0.2, push_force=80, level_mix=0.6, curr_safe=1, drill_mix=0.4, stair_mix=0.6, w_clearance=0.5, gait_ref=1, action_scale=0.6, w_pose=1, w_jvel=0.25, w_phase=0.5, gait_lift=1, follow_line=1, rsi=0.5 | terrain | model_6800000_steps.zip | Mensch Gelände 4: Feinschliff ab n 6,8 Mio. | [runs/ppo_mensch_q/GEWICHTE.md](runs/ppo_mensch_q/GEWICHTE.md) |
