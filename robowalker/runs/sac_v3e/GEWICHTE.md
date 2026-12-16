@@ -43,7 +43,7 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Beendet am 20.11.2026 bei 50,2 Mio. Schritten. Schnellster Bot auf flachem Boden (37,2 Mio.: 1,44 m/s, 100 % ohne Sturz), trippelt aber mit fast gestreckten Knien. Vergleiche: `EXPERIMENTE.md`, „Vergleich 18.11.2026“ und „Bewertung 20.11.2026“.
 
 ### Zwischenstand 15.11.2026, ca. 0,95 Mio. Schritte
 

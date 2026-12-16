@@ -65,4 +65,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+**Bester Gelände-Bot.** `best_model` ist der Checkpoint 6,0 Mio., nach dem Gelände-Test gewählt. Ziel ohne Sturz (100 Versuche): flach 99 %, Eis 93 %, Steine 97 %, Rampe 99 %, Treppe 81 %, Parcours 86 %. Gang flach etwas weniger natürlich als `ppo_mensch_c`. Details: `EXPERIMENTE.md`, „Menschlicher Gang auf schwierigem Gelände“.

@@ -54,4 +54,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Gestoppt am 09.12.2026 bei ca. 6,8 Mio. Schritten. Allrounder 57 (best 0,35 Mio.), danach keine Verbesserung mehr. Details: `EXPERIMENTE.md`, „Runde 6“.

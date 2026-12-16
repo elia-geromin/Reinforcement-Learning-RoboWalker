@@ -45,4 +45,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Beendet am 20.11.2026 bei 34,0 Mio. Schritten. Bei 20,6 Mio. 1,26 m/s und 90 % ohne Sturz, beugt rechts das Knie bis 26°; am Schluss schwächer (1,12 m/s, 60 %). Details: `EXPERIMENTE.md`, „Vergleich 18.11.2026“ und „Bewertung 20.11.2026“.

@@ -54,4 +54,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Gestoppt am 09.12.2026 bei 5,75 Mio. Schritten. `best_model` (0,33 Mio.) ist der beste SAC-Allrounder: 61 (5 Versuche), 59 (20 Versuche). Ab 2,65 Mio. hing der Lauf in einer Rücksprung-Schleife. Details: `EXPERIMENTE.md`, „Runde 7“.

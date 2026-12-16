@@ -46,4 +46,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Beendet am 20.11.2026 bei 10,5 Mio. Schritten. Allrounder 57: klar besser als die blinden Bots, schafft aber Treppe und Rampe nicht. Details: `EXPERIMENTE.md`, „Bewertung 20.11.2026“ und „Runde 5“.

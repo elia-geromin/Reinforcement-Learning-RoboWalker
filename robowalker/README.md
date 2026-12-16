@@ -461,13 +461,12 @@ Damit war Stehenbleiben fast so attraktiv wie Laufen.
 - [x] Test-Parcours und `test_bots.py` (alle Bots in allen Szenen testen)
 - [x] Zufallsgelände mit Lehrplan (`--scene terrain`) und Höhenkarte (`height_scan=1`), Netz-Erweiterung bei `--init-from`
 - [x] Reward v2 und v2.1: menschenähnliches Gehen statt Rennen (v1-Lauf archiviert)
-- [x] SAC-Runden 1 bis 7 ausgewertet, inkl. Gelände-Training (siehe `EXPERIMENTE.md`)
+- [x] SAC-Runden 1 bis 8 ausgewertet und abgeschlossen, inkl. Gelände-Training (siehe `EXPERIMENTE.md`)
 - [x] Menschlicher Gang auf flachem Boden durch Nachahmen (`ppo_mensch_c`)
 - [x] Menschlicher Gang auf Steinen, Rampe, Treppe, Eis und Parcours (`ppo_mensch_q`)
 - [x] Videos und Ergebnisse für die Präsentation
 
 Noch offen:
 
-- [ ] SAC-Runde 8 (`sac_v8a`, `sac_v8b`): Auswertung ist nicht dokumentiert
 - [ ] Normale Treppen mit ca. 17 cm hohen Stufen (getestet sind 8 cm)
 - [ ] Gelände-Bot so natürlich gehen lassen wie `ppo_mensch_c` (seine Schritte links und rechts sind ungleicher)

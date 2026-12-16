@@ -62,4 +62,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Bei ca. 9,8 Mio. Schritten gestoppt. Startpunkt der Gelände-Läufe e bis h. Details: `EXPERIMENTE.md`, „Menschlicher Gang auf schwierigem Gelände“.

@@ -46,4 +46,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Beendet am 20.11.2026 bei 10,6 Mio. Schritten. Allrounder 52: besser als v4a auf Eis und im Parcours, sonst schwächer. Details: `EXPERIMENTE.md`, „Runde 5“.

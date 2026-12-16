@@ -65,4 +65,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Checkpoint 6,8 Mio. war Startpunkt von q und r: Treppe 52–67 %, übrige Prüfungen 89–100 % (je 100 Versuche, zwei Messungen). Details: `EXPERIMENTE.md`, „Menschlicher Gang auf schwierigem Gelände“.

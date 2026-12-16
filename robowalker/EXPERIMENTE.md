@@ -32,12 +32,19 @@ Rewards verschiedener Varianten sind **nicht vergleichbar**. Verglichen wird üb
 | `sac_v3a` | v2.1 | `w_arm=0.15`, `w_air=5`, `w_slip=0.1` | 2,5 Mio. | archiviert, gestoppt | Steht stabil (100 % ohne Sturz), trippelt nur mit ca. 0,16 m/s | [archiv/2026-11-14_reward_v2.1a_sac_v3a/GEWICHTE.md](archiv/2026-11-14_reward_v2.1a_sac_v3a/GEWICHTE.md) |
 | `sac_v3c` | v2.1 | `w_upright=2`, `w_air=15` | 16,1 Mio. | archiviert, gestoppt 16.11. | **Reward Hacking:** steht lange im Ausfallschritt, erst spät 0,75 m/s (90 % ohne Sturz), klar langsamster der Runde 2 | [archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md](archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md) |
 | `sac_v3d` | v2.1 | `w_upright=2`, `w_healthy=1.5` | 37,3 Mio. | archiviert, gestoppt 18.11. | best_model (12,25 Mio.): 1,33 m/s, 100 % ohne Sturz, Ø 26,6 m in 20 s. Danach 25 Mio. Schritte Plateau, deterministisch unzuverlässig (final 0,22 m/s, 50 % ohne Sturz) | [archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md](archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md) |
-| `sac_v3e` | v2.1 | `w_upright=2`, `w_forward=5` | 37,2 Mio. | läuft, **jetzt bester** | latest (37,2 Mio.): 1,44 m/s, 100 % ohne Sturz, Ø 28,7 m in 20 s, Neigung 5°; wird weiter besser | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
+| `sac_v3e` | v2.1 | `w_upright=2`, `w_forward=5` | 50,2 Mio. | beendet 20.11., **schnellster auf flachem Boden** | latest (37,2 Mio.): 1,44 m/s, 100 % ohne Sturz, Ø 28,7 m in 20 s; bei 50,2 Mio. 1,53 m/s. Trippelt mit fast gestreckten Knien; ab ca. 25 Mio. in der Eval leicht fallend | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
 | `sac_v3b` | v2.1 | `w_upright=2` | 40,8 Mio. | archiviert, gestoppt 18.11. | best_model (19,7 Mio.): 1,26 m/s, 100 % ohne Sturz, Ø 25,3 m. Danach Plateau, final steht nur noch (0,02 m/s) | [archiv/2026-11-18_reward_v2.1b_sac_v3b/GEWICHTE.md](archiv/2026-11-18_reward_v2.1b_sac_v3b/GEWICHTE.md) |
-| `sac_v3f` | v2.1 | `w_upright=2`, `w_healthy=2` | 21,0 Mio. | läuft | best_model (20,6 Mio.): 1,26 m/s, 90 % ohne Sturz; beugt als einziger ein Knie deutlich (rechts 26°) | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
+| `sac_v3f` | v2.1 | `w_upright=2`, `w_healthy=2` | 34,0 Mio. | beendet 20.11. | best_model (20,6 Mio.): 1,26 m/s, 90 % ohne Sturz; beugt ein Knie deutlich (rechts 26°). Bei 34 Mio. schwächer: 1,12 m/s, 60 % ohne Sturz | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
 | `sac_v3g` | v2.1 | `w_upright=2`, `w_healthy=2`, `w_knee=1` | 20,9 Mio. | archiviert, gestoppt 18.11. | Knie-Term wirkt nicht (`r_knee` ≈ 0,01, Knie gestreckt). best_model (8,7 Mio.): 1,28 m/s, 70 % ohne Sturz; latest 0,66 m/s, dreht vom Kurs ab | [archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md](archiv/2026-11-18_reward_v2.1g_sac_v3g/GEWICHTE.md) |
+| `sac_v4a`, `sac_v4b` | v2.1 + Höhenkarte | Runde 4: Zufallsgelände mit Lehrplan | 10,5 / 10,6 Mio. | beendet 20.11. | Allrounder 57 bzw. 52 (blinder `sac_v3e`: 40); Treppe und Rampe schafft keiner | [runs/sac_v4a/GEWICHTE.md](runs/sac_v4a/GEWICHTE.md) |
+| `sac_v5o`, `a`, `b`, `c` | v2.1 + Höhenkarte | Runde 5: ab v4a, ohne Replay-Buffer | je ca. 0,95 Mio. | gestoppt, **Fehlversuch** | Alle vier beim Freigeben des Actors eingebrochen (Learning 10) | [runs/sac_v5o/GEWICHTE.md](runs/sac_v5o/GEWICHTE.md) |
+| `sac_v6o`, `a`, `b`, `c` | v2.1 + Höhenkarte | Runde 6: wie Runde 5, mit Replay-Buffer | je ca. 6,8 Mio. | gestoppt 09.12. | Allrounder best 55–57, alle Bestwerte vor 0,35 Mio. (Learning 11) | [runs/sac_v6b/GEWICHTE.md](runs/sac_v6b/GEWICHTE.md) |
+| `sac_v7a`, `sac_v7b` | v2.1 + Höhenkarte | Runde 7: ab v6b, Schutz gegen Q-Divergenz | 5,7 / 5,75 Mio. | gestoppt 09.12. | `sac_v7b` best (0,33 Mio.) ist der **beste SAC-Allrounder**: 61 (5 Versuche), 59 (20 Versuche) | [runs/sac_v7b/GEWICHTE.md](runs/sac_v7b/GEWICHTE.md) |
+| `sac_v8a`, `sac_v8b` | v2.1 + Höhenkarte | Runde 8: ab v7b, Hindernis-Übung 30 % / 50 % | 0,36 / 0,71 Mio. | beendet 11.12. (Notbremse), **Ziel verfehlt** | Keine Verbesserung an Treppe (10) und Parcours (33–36), danach eingebrochen (Learning 17) | [runs/sac_v8b/GEWICHTE.md](runs/sac_v8b/GEWICHTE.md) |
 | `ppo_mensch_c` | Imitation | siehe „Menschlicher Gang“ | 15 Mio. | fertig, **bester menschlicher Gang** | best (10,7 Mio.): 1,19 m/s, 100 % ohne Sturz (60 Versuche), 2,0 Schritte/s à 0,60 m, Knie 57° | [runs/ppo_mensch_c/GEWICHTE.md](runs/ppo_mensch_c/GEWICHTE.md) |
 | `ppo_mensch_a`, `ppo_mensch_b` | Imitation | siehe „Menschlicher Gang“ | je 15 Mio. | fertig | best: gleicher Gang, aber 10 % bzw. 15 % Stürze beim Anlaufen | [runs/ppo_mensch_a/GEWICHTE.md](runs/ppo_mensch_a/GEWICHTE.md) |
+| `ppo_mensch_q` | Imitation + Gelände | siehe „Menschlicher Gang auf schwierigem Gelände“ | best 6,0 Mio. | fertig, **bester Gelände-Bot** | Ziel ohne Sturz: Steine 97 %, Rampe 99 %, Treppe 81 %, Parcours 86 %; Gang flach etwas weniger natürlich als c | [runs/ppo_mensch_q/GEWICHTE.md](runs/ppo_mensch_q/GEWICHTE.md) |
+| `ppo_mensch_d` bis `p`, `r` | Imitation + Gelände | siehe dort | – | beendet 16.12. | Zwischenstufen und Kontrollen auf dem Weg zu q | [runs/ppo_mensch_n/GEWICHTE.md](runs/ppo_mensch_n/GEWICHTE.md) |
 
 ## Reward-Versionen
 
@@ -45,7 +52,7 @@ Rewards verschiedener Varianten sind **nicht vergleichbar**. Verglichen wird üb
 |---|---|---|
 | v1 | `2·v_x` ohne Obergrenze + Steh-Bonus 2 + schwache Aufrecht-Belohnung | Belohnt nur Tempo, nicht wie er sich bewegt → unmenschliches Rennen |
 | v2.0 | Zieltempo 1,3 m/s, Haltung, Arme, Schritte, Rutschen, Glättung; `r = 2 + max(0, Summe)` | Summe fast immer negativ und auf 0 gekappt → kein Lernsignal, steht nur |
-| v2.1 | wie v2.0, ohne Kappung, Strafen kleiner (`w_ctrl` 0,05, `w_smooth` 0,02, `w_angvel` 0,005), mehr Vorwärts-Bonus (`w_forward` 3, `w_healthy` 2,5) | wird mit `sac_v3` getestet |
+| v2.1 | wie v2.0, ohne Kappung, Strafen kleiner (`w_ctrl` 0,05, `w_smooth` 0,02, `w_angvel` 0,005), mehr Vorwärts-Bonus (`w_forward` 3, `w_healthy` 2,5) | Basis aller SAC-Läufe ab `sac_v3`. Stabil und schnell, aber Trippeln mit gestreckten Knien (Learning 7) |
 
 ## Learnings
 
@@ -53,6 +60,7 @@ Was wir aus den bisherigen Läufen gelernt haben (neueste zuerst):
 
 | # | Learning | Belegt durch |
 |---|---|---|
+| 17 | **Ein ruhiger Critic heisst nicht, dass der Bot noch geht.** Der Wächter sicherte bei v8a und v8b Stände, auf denen der Bot schon umfiel, und sprang fünfmal dorthin zurück. Eine Sicherung muss auch die Eval bestehen. | Runde 8, `sac_v8a/b` |
 | 14 | **Menschlich gehen lernt er durch Vormachen, nicht durch Einzel-Belohnungen.** Mit Referenzbewegung, Schrittuhr, PD-Regler und PPO (16 Umgebungen) geht er nach ca. 10 Minuten mit 2 Schritten/s und gebeugten Knien. Stürze gibt es auf flachem Boden fast nur in den ersten rund 4 s nach dem Start aus dem Stand; Training mit Stössen und wechselnder Reibung (`ppo_mensch_c`) ergab den einzigen Stand ohne Sturz. Der letzte Stand ist in allen drei Läufen schlechter als `best_model`. | `ppo_mensch_a/b/c` |
 | 10 | **Ohne Replay-Buffer nicht feintunen, auch nicht mit langem Einfrieren.** Nach 300'000 Schritten mit eingefrorenem Actor divergierten beim Freigeben die Q-Werte in allen vier Läufen (Critic-Fehler ×1'000 und mehr), und die Bots fielen von 12–15 s auf unter 2 s pro Versuch. Der Critic kennt dann nur die Aktionen der alten Policy. | Runde 5, `sac_v5o/a/b/c` |
 | 8 | **Feintuning ist empfindlich.** Mit Zufallsdaten, voller Lernrate oder zu schwerem Einstieg ist ein guter Bot in wenigen tausend Schritten verdorben. | Runde 4, Fehlstart |
@@ -521,7 +529,7 @@ Zwischen 1 und 6,8 Mio. immer wieder Einbrüche (Critic-Fehler kurz ×3 bis ×20
 `sac_v6o` und `sac_v6b` fielen gegen Ende auf Eval 1'400–2'800. Alle Bestwerte stammen aus 0,175–0,35 Mio.
 
 Allrounder-Test (`allround.py --model best`, je 5 Versuche; v4a `latest` am selben Tag neu gemessen;
-Zelle = Note / ohne Sturz; [tests/2026-12-09_1010](tests/2026-12-09_1010/allround.md)):
+Zelle = Note / ohne Sturz; `tests/2026-12-09_1010` (nur lokal)):
 
 | Bot | flach | Steine | Rampe | Treppe | Eis | Parcours | Gelände 0,3 | Gelände 0,6 | rutschig | Stösse | **Gesamt** |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -622,7 +630,7 @@ ein neuer ruhiger Stand gesichert wird). Im Log steht `NOTBREMSE`; `final_model`
 Replay-Buffer wird normal gespeichert. Test mit wiederholter künstlicher Explosion (Grenze 3): nach dem 3. Rücksprung
 sauber beendet bei 5'801 von 12'000 Schritten.
 
-## Runde 8: ab v7b best mit Hindernis-Übung (vorbereitet 11.12.2026, Mac)
+## Runde 8: ab v7b best mit Hindernis-Übung (11.12.2026, Mac, abgeschlossen)
 
 **Warum:** Treppe (ca. 10) und Parcours (ca. 35) sind bei allen Bots die grossen Lücken im Allrounder. Der Grund:
 Der Lehrplan blieb bei ca. 0,3 stehen, und dort sind Stufen im Zufallsgelände höchstens 4,5 cm hoch (Balken 3,6
@@ -647,6 +655,40 @@ Start: `./start_runde8.sh sac_v8a` (Mac; nochmals aufrufen = fortsetzen) bzw. `.
 Erfolg = Treppe und Parcours im Allrounder klar über 10 bzw. 35, Gesamt über 61. Da `best_model` über das Eval
 ohne Treppen gewählt wird, auch `latest_model` und Checkpoints mit `allround.py` prüfen.
 
+### Ergebnis (gelaufen 11.12.2026, ausgewertet 16.12.2026): Ziel verfehlt, beide durch die Notbremse beendet
+
+`sac_v8a` endete bei 0,36 Mio., `sac_v8b` bei 0,71 Mio. Schritten (geplant 1,5 Mio.). Prüfungen von `allround.py`, aber
+**20 Versuche** (Seeds 0–19) statt 5; Zelle = Note / ohne Sturz:
+
+| Bot | flach | Steine | Rampe | Treppe | Eis | Parcours | Gelände 0,3 | Gelände 0,6 | rutschig | Stösse | **Gesamt** |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `sac_v7b` best (Start) | 100 / 100 % | 58 / 50 % | 22 / 0 % | 10 / 0 % | 79 / 65 % | 36 / 5 % | 83 / 60 % | 31 / 0 % | 69 / 25 % | 100 / 100 % | **59** |
+| `sac_v8a` best 0,025 Mio. | = v7b | = v7b | = v7b | = v7b | = v7b | = v7b | = v7b | = v7b | = v7b | = v7b | **59** |
+| `sac_v8a` final | 0 / 0 % | 3 / 0 % | 0 / 0 % | 0 / 0 % | 3 / 0 % | 0 / 0 % | 10 / 0 % | 2 / 0 % | 1 / 0 % | 8 / 5 % | **3** |
+| `sac_v8b` 0,2 Mio. | 100 / 100 % | 39 / 15 % | 28 / 40 % | 10 / 5 % | 57 / 20 % | 33 / 0 % | 74 / 50 % | 40 / 10 % | 68 / 20 % | 100 / 100 % | **55** |
+| `sac_v8b` best 0,35 Mio. | 100 / 100 % | 57 / 30 % | 14 / 0 % | 10 / 0 % | 61 / 50 % | 34 / 5 % | 80 / 55 % | 30 / 0 % | 63 / 10 % | 100 / 100 % | **55** |
+| `sac_v8b` 0,4 Mio. | 100 / 100 % | 49 / 30 % | 14 / 0 % | 10 / 0 % | 86 / 85 % | 34 / 0 % | 75 / 45 % | 31 / 0 % | 70 / 25 % | 100 / 100 % | **57** |
+| `sac_v8b` final | 11 / 0 % | 15 / 0 % | 2 / 0 % | 2 / 0 % | 1 / 0 % | 5 / 0 % | 3 / 0 % | 2 / 0 % | 1 / 0 % | 7 / 0 % | **5** |
+| zum Vergleich: `ppo_mensch_q` | 100 / 100 % | 100 / 100 % | 99 / 0 %* | 77 / 0 %* | 91 / 90 % | 92 / 85 % | 100 / 100 % | 89 / 80 % | 100 / 100 % | 100 / 100 % | **95** |
+
+*Rampe und Treppe enden in einer Kante. Wer oben ankommt und weitergeht, fällt hinunter und zählt als Sturz. Darum gibt es
+`gelaendetest.py`, das beim Ziel aufhört.
+
+- **Antwort auf beide Fragen: nein.** Die Hindernis-Übung brachte weder mit 30 % noch mit 50 % etwas: Die Treppe bleibt bei 10,
+  der Parcours bei 33–36. Kein Stand ist besser als der Start.
+- `sac_v8a` best ist **derselbe Bot** wie `sac_v7b` best (Gewichte der Policy identisch): Der Bestwert stammt von 25'000
+  Schritten, da war der Actor noch eingefroren. Nach der Freigabe erreichte er ihn nie mehr.
+- **Einbruch:** Die Eval fiel bei v8a zwischen 150'000 und 175'000 Schritten von 5'995 auf 224, bei v8b zwischen 475'000 und
+  500'000 von 5'238 auf 35. Der Critic-Fehler stieg erst danach. Der Wächter sicherte darum genau diese kaputten Stände
+  (175'000 bzw. 500'000) und sprang fünfmal dorthin zurück. Die Notbremse beendete die Läufe dann wie vorgesehen.
+- Einschränkung: je ein Lauf pro Einstellung und nur wenige Schritte. Ob die Übung mit stabilem SAC helfen würde, ist offen.
+
+**Learning 17:** Ein ruhiger Critic heisst nicht, dass der Bot noch geht. Der Wächter müsste eine Sicherung nur
+annehmen, wenn auch die Eval stimmt.
+
+**Folge:** Die SAC-Linie ist damit abgeschlossen. Das Ziel der Runde (Treppe und Parcours) hat danach `ppo_mensch_q` mit
+Nachahmen und PPO erreicht, siehe „Menschlicher Gang auf schwierigem Gelände“.
+
 ## Menschlicher Gang: Imitation mit PPO (15.12.2026)
 
 **Ziel:** gehen wie ein Mensch statt trippeln mit gestreckten Knien (Learning 7). Start frisch, ohne alte Gewichte.
@@ -665,7 +707,7 @@ Start: `./start_mensch.sh ppo_mensch_c` (nochmals aufrufen = fortsetzen). Messen
 | `ppo_mensch_a` | nahe an der Referenz (`w_pose=3`) |
 | `ppo_mensch_b` | lockere Referenz (`w_pose=1.5`), doppelte Kraft-Strafe |
 | **`ppo_mensch_c`** | wie a + Reibung 0,4–1,2 und Stösse 80 N |
-| `ppo_mensch_d` | Zufallsgelände mit Höhenkarte und Lehrplan (lief bei dieser Auswertung noch) |
+| `ppo_mensch_d` | Zufallsgelände mit Höhenkarte und Lehrplan (bei ca. 9,8 Mio. gestoppt, Startpunkt der Gelände-Läufe) |
 
 **Ergebnis** (`best_model`, flach; Stürze: 60 Versuche à 20 s, Gang: 10 Versuche, ohne die ersten 3 s):
 
@@ -723,7 +765,7 @@ und Kontrolle brauchen getrennte Seeds: n hatte 80 % bei der Auswahl, 52–67 % 
 Offen: Ob `gait_lift` nötig ist, ist nicht geklärt (Kontrolle g/k/o war ähnlich gut). Normal hohe Stufen (17 cm)
 sind nicht getestet.
 
-## Plan: schneller werden, ohne die Haltung zu verlieren
+## Plan: schneller werden, ohne die Haltung zu verlieren (Mitte November, nicht umgesetzt)
 
 Das Zieltempo `v_target` ist 1,3 m/s, `sac_v3b` erreicht erst ca. 0,9 m/s. Er hat also noch
 Luft nach oben und soll vorerst weiterlaufen. Sobald er stabil um 1,2–1,3 m/s geht, wird
@@ -745,8 +787,8 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 13.11.2026 12:28 | `sac_v1` | Reward v1 | flat | - | Basis Reward v1 (nachgetragen) | [archiv/2026-11-14_reward_v1_sac_v1/GEWICHTE.md](archiv/2026-11-14_reward_v1_sac_v1/GEWICHTE.md) |
 | 14.11.2026 07:59 | `sac_v2` | Reward v2.0 | flat | - | Basis Reward v2.0 (nachgetragen) | [archiv/2026-11-14_reward_v2.0_sac_v2/GEWICHTE.md](archiv/2026-11-14_reward_v2.0_sac_v2/GEWICHTE.md) |
 | 14.11.2026 10:22 | `sac_v3` | Standard v2.1 | flat | - | Basis Reward v2.1 (nachgetragen) | [archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md](archiv/2026-11-16_reward_v2.1_sac_v3/GEWICHTE.md) |
-| 14.11.2026 10:30 | `sac_v3a` | w_arm=0.15, w_air=5, w_slip=0.1 | flat | - | v2.1, Formungs-Terme Arme/Luftzeit/Rutschen halbiert | [runs/sac_v3a/GEWICHTE.md](runs/sac_v3a/GEWICHTE.md) |
-| 14.11.2026 10:31 | `sac_v3b` | w_upright=2 | flat | - | v2.1, Aufrecht-Belohnung verdoppelt | [runs/sac_v3b/GEWICHTE.md](runs/sac_v3b/GEWICHTE.md) |
+| 14.11.2026 10:30 | `sac_v3a` | w_arm=0.15, w_air=5, w_slip=0.1 | flat | - | v2.1, Formungs-Terme Arme/Luftzeit/Rutschen halbiert | [runs/sac_v3a/GEWICHTE.md](archiv/2026-11-14_reward_v2.1a_sac_v3a/GEWICHTE.md) |
+| 14.11.2026 10:31 | `sac_v3b` | w_upright=2 | flat | - | v2.1, Aufrecht-Belohnung verdoppelt | [runs/sac_v3b/GEWICHTE.md](archiv/2026-11-18_reward_v2.1b_sac_v3b/GEWICHTE.md) |
 | 14.11.2026 16:18 | `sac_v3c` | w_upright=2, w_air=15 | flat | - | Runde 2: wie v3b, Luftzeit-Belohnung 15 statt 10 | [archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md](archiv/2026-11-16_reward_v2.1c_sac_v3c/GEWICHTE.md) |
 | 14.11.2026 16:18 | `sac_v3d` | w_healthy=1.5, w_upright=2 | flat | - | Runde 2: wie v3b, Steh-Bonus 1.5 statt 2.5 | [archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md](archiv/2026-11-18_reward_v2.1d_sac_v3d/GEWICHTE.md) |
 | 14.11.2026 16:19 | `sac_v3e` | w_forward=5, w_upright=2 | flat | - | Runde 2: wie v3b, Vorwaerts-Belohnung 5 statt 3 | [runs/sac_v3e/GEWICHTE.md](runs/sac_v3e/GEWICHTE.md) |
@@ -754,8 +796,8 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 17.11.2026 00:02 | `sac_v3f` | w_healthy=2, w_upright=2 | flat | - | Runde 3: Hybrid v3b/v3d, Steh-Bonus 2.0 | [runs/sac_v3f/GEWICHTE.md](runs/sac_v3f/GEWICHTE.md) |
 | 18.11.2026 16:02 | `sac_v4a` | w_forward=5, w_upright=2, height_scan=1 | terrain | model_37200000_steps.zip | Runde 4: Gelände + Höhenkarte, ab v3e 37,2 Mio. | [runs/sac_v4a/GEWICHTE.md](runs/sac_v4a/GEWICHTE.md) |
 | 18.11.2026 16:02 | `sac_v4b` | w_healthy=2, w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4: Gelände + Höhenkarte, ab v3f best (Knie) | [runs/sac_v4b/GEWICHTE.md](runs/sac_v4b/GEWICHTE.md) |
-| 20.11.2026 20:48 | `sac_v4c` | w_healthy=2, w_upright=2, w_knee=1, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3g best (Knie-Belohnung) | [runs/sac_v4c/GEWICHTE.md](runs/sac_v4c/GEWICHTE.md) |
-| 20.11.2026 20:49 | `sac_v4d` | w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3b best | [runs/sac_v4d/GEWICHTE.md](runs/sac_v4d/GEWICHTE.md) |
+| 20.11.2026 20:48 | `sac_v4c` | w_healthy=2, w_upright=2, w_knee=1, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3g best (Knie-Belohnung) | `runs/sac_v4c/GEWICHTE.md` (nicht mehr vorhanden) |
+| 20.11.2026 20:49 | `sac_v4d` | w_upright=2, height_scan=1 | terrain | best_model.zip | Runde 4 PC: Gelände + Höhenkarte, ab v3b best | `runs/sac_v4d/GEWICHTE.md` (nicht mehr vorhanden) |
 | 20.11.2026 21:47 | `sac_v5o` | w_forward=5, w_upright=2, height_scan=1 | terrain | final_model.zip | Runde 5 Kontrolle: ab v4a, nur längerer Schutz + Allrounder-Auswertung | [runs/sac_v5o/GEWICHTE.md](runs/sac_v5o/GEWICHTE.md) |
 | 20.11.2026 21:47 | `sac_v5a` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80 | terrain | final_model.zip | Runde 5: zufällige Reibung 0,25-1,2 + Stösse 80 N | [runs/sac_v5a/GEWICHTE.md](runs/sac_v5a/GEWICHTE.md) |
 | 20.11.2026 21:48 | `sac_v5b` | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | final_model.zip | Runde 5: gemischte Schwierigkeit + Lehrplan zählt sicheres Ankommen | [runs/sac_v5b/GEWICHTE.md](runs/sac_v5b/GEWICHTE.md) |
@@ -768,7 +810,7 @@ darum wird `w_flight` dort auf 0 gesetzt.
 | 09.12.2026 15:43 | `sac_v7a` (Fehlstart) | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best, gleiche Einstellungen, mit Schutz gegen Q-Divergenz | [runs_archiv/2026-12-09_runde7_fehlstart/sac_v7a/GEWICHTE.md](runs_archiv/2026-12-09_runde7_fehlstart/sac_v7a/GEWICHTE.md) |
 | 09.12.2026 15:57 | `sac_v7a` | w_forward=5, w_upright=2, height_scan=1, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best, gleiche Einstellungen, mit Schutz gegen Q-Divergenz | [runs/sac_v7a/GEWICHTE.md](runs/sac_v7a/GEWICHTE.md) |
 | 09.12.2026 15:57 | `sac_v7b` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1 | terrain | best_model.zip | Runde 7: ab v6b best + Reibung 0,25-1,2 und Stösse 80 N, mit Schutz | [runs/sac_v7b/GEWICHTE.md](runs/sac_v7b/GEWICHTE.md) |
-| 11.12.2026 09:18 | `zz_drilltest` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1, drill_mix=0.5 | terrain | best_model.zip | - | [runs/zz_drilltest/GEWICHTE.md](runs/zz_drilltest/GEWICHTE.md) |
+| 11.12.2026 09:18 | `zz_drilltest` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1, drill_mix=0.5 | terrain | best_model.zip | - | `runs/zz_drilltest/GEWICHTE.md` (nicht mehr vorhanden) |
 | 11.12.2026 09:18 | `sac_v8b` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1, drill_mix=0.5 | terrain | best_model.zip | Runde 8: ab v7b best + Hindernis-Übung 50 % | [runs/sac_v8b/GEWICHTE.md](runs/sac_v8b/GEWICHTE.md) |
 | 11.12.2026 09:18 | `sac_v8a` | w_forward=5, w_upright=2, height_scan=1, friction_min=0.25, push_force=80, level_mix=0.3, curr_safe=1, drill_mix=0.3 | terrain | best_model.zip | Runde 8: ab v7b best + Hindernis-Übung 30 % | [runs/sac_v8a/GEWICHTE.md](runs/sac_v8a/GEWICHTE.md) |
 | 15.12.2026 21:05 | `ppo_mensch_d` | w_forward=2, v_target=1.18, w_overspeed=2, w_healthy=1, w_smooth=0.05, w_arm=0, w_air=0, w_lateral=0.5, height_scan=1, level_mix=0.3, curr_safe=1, gait_ref=1, action_scale=0.6, w_pose=2, w_jvel=0.25, w_phase=0.5, rsi=0.7 | terrain | - | Mensch: auf Zufallsgelände mit Höhenkarte und Lehrplan | [runs/ppo_mensch_d/GEWICHTE.md](runs/ppo_mensch_d/GEWICHTE.md) |

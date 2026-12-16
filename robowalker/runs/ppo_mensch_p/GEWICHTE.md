@@ -65,4 +65,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Beendet am 15./16.12.2026, Gelände-Runde 3 (Zwischenstufe oder Kontrolle); der beste Bot dieser Reihe ist `ppo_mensch_q`. Details: `EXPERIMENTE.md`, „Menschlicher Gang auf schwierigem Gelände“.

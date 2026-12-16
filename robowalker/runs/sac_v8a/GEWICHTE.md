@@ -55,4 +55,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Durch die Notbremse beendet bei 0,36 Mio. Schritten, **Ziel verfehlt**. `best_model` (25'000 Schritte) hat noch genau die Policy von `sac_v7b` best (Allrounder 59 bei 20 Versuchen). Zwischen 150'000 und 175'000 Schritten brach der Bot ein; `final_model` fällt sofort um (Allrounder 3). Details: `EXPERIMENTE.md`, „Runde 8“.

@@ -55,4 +55,4 @@ Formel und Bedeutung der Terme: `README.md`, Abschnitt „Modell und Reward“.
 
 ## Beobachtungen
 
-_(nach dem Training ergänzen: Videos, Tempo, Haltung, Vergleich mit anderen Läufen)_
+Durch die Notbremse beendet bei 0,71 Mio. Schritten, **Ziel verfehlt**. `best_model` (0,35 Mio.): Allrounder 55 bei 20 Versuchen, Start `sac_v7b` hatte 59; Treppe unverändert 10, Parcours 34. Zwischen 475'000 und 500'000 Schritten brach der Bot ein; `final_model` fällt sofort um (Allrounder 5). Details: `EXPERIMENTE.md`, „Runde 8“.
