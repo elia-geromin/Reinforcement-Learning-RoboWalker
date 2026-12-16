@@ -43,12 +43,11 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `build_humanoid_blender.py` | Humanoid aus `humanoid.xml` in Blender aufbauen |
 | `play_in_blender.py` | Exportierte Bewegung als Blender-Animation abspielen |
 | `robowalker.blend` | vorbereitete Blender-Szene |
-| `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
 | `runs/` | Trainingsläufe. Versioniert sind Modelle, Einstellungen und Messdaten; dazu pro Lauf einige frühe und späte Videos (siehe „Trainingsvideos“). Checkpoints, Replay-Buffer und die übrigen Videos bleiben lokal |
 | `tests/` | Ergebnisse von `test_bots.py` (Tabelle `ergebnis.md` und Videos); wird nicht versioniert |
 | `runs_archiv/` | Trainingsordner gestoppter Läufe (Checkpoints, Replay-Buffer, TensorBoard-Logs), damit `runs/` und TensorBoard nur die aktuellen zeigen; wird nicht versioniert. Weiter auswerten z. B. mit `python evaluate.py runs_archiv/sac_v3d` oder `tensorboard --logdir runs_archiv` |
 | `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (Startprotokoll wird von `train.py` nachgeführt) |
-| `praesentation/` | Präsentation (`RoboWalker_RL_v2.pptx`), PDF-Fassung (`qa.pdf`) und Videos |
+| `praesentation/` | Präsentation (`RoboWalker_RL_v2.pptx`), PDF-Fassung (`RoboWalker_RL_v2.pdf`) und Videos |
 | `archiv/` | archivierte Videos und Modelle abgeschlossener Läufe (`sac_v1`, `sac_v2`, `sac_v3`, `sac_v3a`, `sac_v3b`, `sac_v3c`, `sac_v3d`, `sac_v3g`), jeweils mit `GEWICHTE.md`; Übersicht in `EXPERIMENTE.md` |
 
 ## Installation

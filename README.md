@@ -49,7 +49,7 @@ Unter Linux und Windows `python` statt `mjpython` verwenden.
 
 - [robowalker/README.md](robowalker/README.md): Anleitung, Projektstruktur, Modell und Belohnung
 - [robowalker/EXPERIMENTE.md](robowalker/EXPERIMENTE.md): alle Trainingsläufe mit Messwerten und Learnings
-- [Präsentation](robowalker/praesentation/RoboWalker_RL_v2.pptx) und [PDF-Fassung](robowalker/praesentation/qa.pdf)
+- [Präsentation](robowalker/praesentation/RoboWalker_RL_v2.pptx) und [PDF-Fassung](robowalker/praesentation/RoboWalker_RL_v2.pdf)
 - `robowalker/runs/` und `robowalker/archiv/`: trainierte Modelle
 
 Lizenz: [MIT](LICENSE)
