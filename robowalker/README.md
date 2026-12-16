@@ -44,7 +44,7 @@ Das Training benötigt keine Blender-Installation. Für die Videoausgabe wird
 | `play_in_blender.py` | Exportierte Bewegung als Blender-Animation abspielen |
 | `robowalker.blend` | vorbereitete Blender-Szene |
 | `backup_vor_fhnw/` | ältere Sicherung des Blender-Build-Skripts |
-| `runs/` | Trainingsläufe. Versioniert sind Modelle, Einstellungen und Messdaten; Checkpoints, Videos und Replay-Buffer bleiben lokal |
+| `runs/` | Trainingsläufe. Versioniert sind Modelle, Einstellungen und Messdaten; dazu pro Lauf einige frühe und späte Videos (siehe „Trainingsvideos“). Checkpoints, Replay-Buffer und die übrigen Videos bleiben lokal |
 | `tests/` | Ergebnisse von `test_bots.py` (Tabelle `ergebnis.md` und Videos); wird nicht versioniert |
 | `runs_archiv/` | Trainingsordner gestoppter Läufe (Checkpoints, Replay-Buffer, TensorBoard-Logs), damit `runs/` und TensorBoard nur die aktuellen zeigen; wird nicht versioniert. Weiter auswerten z. B. mit `python evaluate.py runs_archiv/sac_v3d` oder `tensorboard --logdir runs_archiv` |
 | `EXPERIMENTE.md` | **Übersicht aller Trainingsläufe**: Gewichte, Status, Ergebnis, Ablage (Startprotokoll wird von `train.py` nachgeführt) |
@@ -171,6 +171,18 @@ python gangbild.py runs/ppo_mensch_c                  # Gang messen und mit Rich
 mjpython watch.py runs/ppo_mensch_q --model best --scene stairs   # Gelände-Bot auf der Treppe
 python gelaendetest.py runs/ppo_mensch_q              # Steine, Rampe, Treppe, Eis, Parcours
 ```
+
+### Trainingsvideos
+
+Von jedem Lauf liegen frühe und späte Videos im Repo, der Dateiname nennt die Trainingsschritte (`step_00200000.mp4` = 200'000):
+
+- `archiv/*/`: `sac_v1` bis `sac_v3d` und `sac_v3g`, alle Videos
+- `runs/<name>/videos/`: alle übrigen Läufe, jeweils die ersten und letzten Stände
+- `*_treppe.mp4` (`ppo_mensch_e` bis `r`) und alle Videos von `sac_v5*`: am 16.12.2026 aus gespeicherten Ständen nachträglich
+  aufgenommen, weil diese Läufe keine Videos hatten. `*_flach.mp4` zeigt flachen Boden.
+
+Jedes Video ist **ein** Versuch mit festem Startzustand, nicht der beste. Auch ein guter Bot kann darin stürzen; wie
+zuverlässig er ist, zeigen die Tests in `EXPERIMENTE.md`. `sac_v8a` brach früh ab und hat darum nur zwei Videos.
 
 ## Live zusehen
 

@@ -19,6 +19,7 @@ __pycache__/
 
 # RoboWalker training output
 # runs/: nur Daten versionieren (Modelle, config, eval, monitor, tb), nicht Videos/Checkpoints/Replay-Buffer
+# Ausnahme: pro Lauf einige frühe und späte Videos, mit `git add -f` aufgenommen
 robowalker/runs/*/videos/
 robowalker/runs/*/checkpoints/
 robowalker/runs/*/replay_buffer*.npz
